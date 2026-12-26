@@ -19,15 +19,18 @@ The goal of these projects is to take the most common complaints of a game and s
   blinking. Rooms and secret passages show as you find them. Tap the map to switch between NEAR, which follows you, and
   WHOLE, every room you've seen.
 
+<img width="2000" height="2240" alt="01 The Castle at a Glance" src="https://github.com/user-attachments/assets/301e4984-97d6-4d50-af4a-d294241cd34f" />
 
 - **Widescreen (WIDESCREEN):** while you play, the picture fills a 16:9 screen from edge to edge, and longer screens up
   to about 2:1. Rooms, backdrops and water carry on past both sides of the PlayStation's picture, and enemies come and go
   out of sight. Menus, the game's own map and movies stay 4:3.
+<img width="540" height="604" alt="02 From 4-3 to True 16-9" src="https://github.com/user-attachments/assets/8e718fbd-ea25-481c-8513-c720b1e9ea09" />
 
 
 - **Rooms keep their edges (WIDE ROOMS, BORDERS):** the view stops at a room's edge, and a room one screen wide gets
   borders: GILDED, in the gold filigree of the game's own HUD, or plain BLACK. Set WIDE ROOMS to OPEN to see the next room
   past the edge instead.
+<img width="540" height="604" alt="04 Gilded Frames for Small Rooms" src="https://github.com/user-attachments/assets/c2d0a8ef-9e14-4a31-aa7d-1ddaebad11cc" />
 
 
 - **Tap to cast (SPELLS):** every spell you've learned, with its button motion and its MP. Tap one on the map screen and
@@ -35,17 +38,27 @@ The goal of these projects is to take the most common complaints of a game and s
 - **A button for each spell (SPELL BUTTONS):** hold L3 and press a button to cast without looking down: L3 and right on the
   d-pad is Soul Steal, for example. The game still takes the MP, and a spell has to be learned first.
 
+<img width="540" height="604" alt="03 One Tap Spell Casting with Hotkeys" src="https://github.com/user-attachments/assets/dbe6416f-0701-497b-860c-628563c0db22" />
+
+
 - **What a relic does:** when you pick one up, a box shows its name and the game's own description for about five seconds.
+
+<img width="540" height="604" alt="06 Relics Tell You What They Do" src="https://github.com/user-attachments/assets/649f93e7-e3dc-4d69-b3c1-c1734f268f12" />
 
 
 - **Rewind (REWIND):** hold L3 and X to go back, up to about a minute and a half.
+
+<img width="540" height="604" alt="05 Rewind Any Mistake" src="https://github.com/user-attachments/assets/b2a515e3-3cd6-4e3e-b1be-44031ff20d00" />
 
 
 - **Light, water, shadows and mist (EFFECTS, each off):** candles, spells and fire light up the walls near them, water
   mirrors the room, Alucard and his enemies cast soft shadows, and mist drifts over the water. Experimental.
 
+<img width="2000" height="2240" alt="07 Light, Shadows, Water and Mist" src="https://github.com/user-attachments/assets/71066e13-f5df-40fe-87fa-a83aed1cf886" />
 
 - **Screen looks (SCREEN LOOK, off):** LCD GRID, CRT CURVED or CRT FLAT, over the game, the map screen and the menus.
+
+<img width="540" height="604" alt="08 LCD and CRT Screen Looks" src="https://github.com/user-attachments/assets/448ff623-bd7e-467c-b84f-b1500ec51287" />
 
 
 - **End card:** when an ending starts, the map screen shows which one it is, your time, and how much you saw, found and
@@ -53,9 +66,13 @@ The goal of these projects is to take the most common complaints of a game and s
   the card in SIGNED RUNS (SETTINGS). On one screen, once it's saved, the card shrinks to a small box beside the ending;
   tap it for the whole card.
 
+<img width="540" height="604" alt="10 Finish It and Sign Your Run" src="https://github.com/user-attachments/assets/60cce13b-35b0-4913-a6cd-c904f925a35d" />
+
 
 - **One screen (THIS SCREEN):** the game fills the screen, and the map screen slides in over it from the right when you
   want it. The game keeps running.
+
+<img width="540" height="604" alt="09 One Screen, the Map Slides In" src="https://github.com/user-attachments/assets/a7544eda-3d86-4bc4-8bce-f2000d594181" />
 
 
 - **Save states (SAVE STATES):** four slots, each with a picture and the time, plus a quick save and CONTINUE.
