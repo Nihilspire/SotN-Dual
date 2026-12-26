@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>SotN Link</title>
+<style>
+/* The second screen (0.2), as the DS Castlevanias' bottom screen: a strip with Alucard's HP, MP, hearts and the rooms' percent,
+   and the castle map under it, drawn the way the game draws its own (sotnmap.js, from the player's disc and live RAM), his room
+   blinking. A tap on the map switches between NEAR (centred on him) and the WHOLE castle seen so far. With no game in play: the
+   quiet screen, the game's logo dimmed (Dual Playbook). The logo, font, blueprint and palette are the ones the menu made from the
+   disc (sotnart.js keeps them in this app's page storage). 1rem = one game pixel on a 320 x 240 screen. */
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;overflow:hidden;color:#ccc;font-family:monospace}
+body{background:radial-gradient(ellipse at 50% 40%,#0c0c2a 0%,#04040e 70%,#000 100%)}
+.g{display:inline-block;width:8rem;height:8rem;background-size:128rem 128rem;image-rendering:pixelated;vertical-align:top}
+.t{display:inline-block;white-space:nowrap;height:8rem;line-height:0;vertical-align:top}
+/* the quiet screen */
+#quiet{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10rem}
+#logo{width:240rem;max-width:90%;opacity:.35;filter:drop-shadow(0 0 6rem #000)}
+#name{opacity:.45}
+#name .t{transform:scale(2)}
+#qstats{display:flex;gap:12rem;opacity:.85}
+#qstats>span{display:flex;flex-direction:column;gap:1rem}
+#strip b,#qstats b{font-weight:normal;display:flex;gap:4rem}
+/* the map screen */
+#play{position:absolute;inset:0;display:none;flex-direction:column;padding:3rem 4rem 4rem;gap:3rem}
+body.map #play{display:flex}
+body.map #quiet{display:none}
+#strip{flex:none;height:14rem;display:flex;align-items:center;gap:10rem;padding:0 6rem;
+  border:1rem solid #c8884a;outline:1rem solid #3a1c08;background:linear-gradient(#1c1008,#000)}
+#strip .sp{flex:1}
+#strip>span:not(.t):not(.sp){display:flex;flex-direction:column;gap:1rem;white-space:nowrap}
+.bar{height:2rem;width:56rem;background:#000;outline:1rem solid #3a1c08}
+.bar i{display:block;height:100%}
+/* the map's frame (0.3): the game's own gilded filigree corner, band and inner line (F_GAME.BIN block 29, bronze HUD palette
+   0x173), drawn over the map's edges on #frame; before the disc is read, a plain bronze line */
+#mapwin{flex:1;min-height:0;position:relative;background:#000014;overflow:hidden}
+#mapwin.plain{border:2rem solid #c8884a}
+#map,#frame{position:absolute;inset:0;width:100%;height:100%}
+#frame{pointer-events:none}
+#hint{position:absolute;right:36rem;bottom:10rem;opacity:.7}
+/* 0.9: MAP and SPELLS, a tab each, under the strip; SPELLS lists the spells learned, a tap casts one (the core plays its motion) */
+#tabs{flex:none;display:flex;gap:4rem;height:12rem}
+#tabs>span{flex:1;display:flex;align-items:center;justify-content:center;border:1rem solid #3a1c08;background:linear-gradient(#140c06,#000);opacity:.6}
+#tabs>span.on{border-color:#c8884a;opacity:1}
+#spells{flex:1;min-height:0;display:none;flex-direction:column;gap:2rem;padding:6rem 8rem;border:1rem solid #c8884a;outline:1rem solid #3a1c08;
+  background:linear-gradient(#0c0a1c,#000010);overflow:hidden}
+body.sp #spells{display:flex}
+body.sp #mapwin{display:none}
+.spr{display:flex;align-items:center;gap:6rem;height:13rem;padding:0 4rem;border:1rem solid #2a2a50;background:#06061a}
+.spr:active{background:#1a1a40}
+.spr.off{opacity:.4}
+.spr .nm{flex:none;width:150rem}
+.spr .mv{flex:1;display:flex;gap:1rem;align-items:center}
+.spr .mv img{width:8rem;height:8rem;image-rendering:pixelated}
+#spnone{margin:auto;text-align:center;display:flex;flex-direction:column;gap:6rem;align-items:center}
+/* 0.10: THE END (Dual Playbook 05, End report): over everything from the moment the ending starts until CLOSE */
+#endc{position:absolute;inset:0;display:none;flex-direction:column;gap:4rem;padding:4rem 6rem;overflow-y:auto;
+  background:radial-gradient(ellipse at 50% 30%,#141030 0%,#05040e 75%,#000 100%);border:1rem solid #c8884a;outline:1rem solid #3a1c08;outline-offset:-3rem}
+body.end #endc{display:flex}
+#endc{align-items:center}
+#endc>*{width:100%;max-width:308rem}   /* a 4:3 card, centred on a wider screen */
+body.end #play,body.end #quiet{display:none}
+.endhd{flex:none;display:flex;align-items:center;gap:8rem;height:34rem}
+.endhd img{height:28rem;width:auto;max-width:110rem;object-fit:contain}
+.endhd .col{display:flex;flex-direction:column;gap:4rem}
+.big .t{transform:scale(2);transform-origin:0 0;margin:0 0 8rem 0}
+.big{height:16rem;width:150rem;margin-top:2rem}
+#sigts{display:flex;flex-direction:column;gap:2rem}
+.tiles{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:3rem 6rem}
+.tile{display:flex;flex-direction:column;justify-content:center;gap:2rem;height:16rem;padding:0 4rem;border:1rem solid #2a2a50;background:#06061a}
+.tile .row{display:flex;align-items:center;gap:4rem}
+.tile .sp{flex:1}
+.tile .bar{width:100%}
+.sigrow{flex:none;display:flex;gap:6rem;align-items:stretch}
+#sigbox{flex:none;position:relative;width:186rem;height:62rem;background:#0d0d24;border:1rem solid #8c7352;touch-action:none;cursor:pointer}
+#sigbox canvas,#sigbox img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#sigbox>div{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+#sigbox:active{border-color:#e8c070}
+.sigrow.done #sigbox{border-color:#4f8a4f}
+.sigside{flex:1;display:flex;flex-direction:column;gap:3rem;min-width:0}
+.chip{display:inline-flex;align-items:center;justify-content:center;height:12rem;padding:0 4rem;border:1rem solid #8c7352;background:linear-gradient(#2a1c10,#100804)}
+.chip.go{border-color:#e8c070}
+.chip:active{background:#3a2a18}
+.btns{display:flex;gap:3rem;flex-wrap:wrap}
+.endft{flex:none;display:flex;justify-content:center;padding-top:2rem}
+/* SIGNED RUNS, the saved cards, are in the launcher's Settings since 0.12 (the menu reads sotnhall) */
+#qend{display:flex;gap:6rem;margin-top:6rem}
+/* 0.11: THIS SCREEN (SETTINGS > LINK; Dual Playbook, single screen). The page lies over the game, see-through; an
+   arrow at the right edge slides in a panel 2/3 of the width with the strip, the tabs and the map (Xenogears Dual's railToggle).
+   The app passes taps through to the game except on the arrow and the open panel, by the sizes railGeom reports. */
+#app{position:absolute;inset:0;isolation:isolate}
+html.panel,html.panel body{background:transparent}
+html.panel #app{left:auto;width:var(--pw);transform:translateX(100%);transition:transform .26s ease-out;z-index:20;
+  background:radial-gradient(ellipse at 50% 40%,#0c0c2a 0%,#04040e 70%,#000 100%);border-left:1rem solid #c8884a;box-shadow:-3rem 0 8rem #000}
+html.panel.open #app{transform:none}
+#railBtn{display:none}
+html.panel #railBtn{display:flex;align-items:center;justify-content:center;position:fixed;right:0;top:calc(50% - 22rem);width:26rem;height:44rem;z-index:25;
+  opacity:.55;transition:right .26s ease-out,opacity .26s;border:1rem solid #c8884a;border-right:none;outline:1rem solid #3a1c08;background:linear-gradient(90deg,#1c1008,#000)}
+html.panel.open #railBtn{right:var(--pw);opacity:.85}
+#railBtn svg{width:12rem;height:12rem;display:block;flex:none}
+/* a bigger target than the arrow, at least 48 x 64 px; fit() reports that size in railGeom */
+#railBtn::after{content:'';position:absolute;right:-1rem;top:50%;width:max(26rem,48px);height:max(44rem,64px);transform:translateY(-50%)}
+/* the end card, once signed: a small 4:3 box at the right edge (Dual Playbook 05, "Single screen: the end card shrinks after
+   it's signed"), so the credits stay in view; one tap target that brings the full card back */
+#endmini{display:none}
+html.panel.compact #app{width:var(--cw);height:var(--ch);top:calc(50% - var(--ch) / 2);bottom:auto;border:1rem solid #c8884a;outline:1rem solid #3a1c08}
+html.panel.compact #railBtn{right:var(--cw)}
+html.compact #app>*{display:none!important}
+html.compact #app>#endmini{display:flex!important;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:var(--mg);padding:var(--mg) 0;box-sizing:border-box;cursor:pointer}
+#endmini .t{transform-origin:50% 50%}
+/* 0.16: tap to sign (Dual Playbook 05): the whole screen this page is on to write in, outside #app (which is a panel on one screen) */
+#pad{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;gap:4px;padding:4px;touch-action:none;background:radial-gradient(ellipse at 50% 40%,#0c0c2a 0%,#04040e 70%,#000 100%)}
+html.panel #pad{background:rgba(4,4,14,.92)}
+html.pad #pad{display:flex}
+html.pad #app,html.pad #railBtn{visibility:hidden}
+html.nowait #app{transition:none}
+#padbox{flex:1;min-height:0;position:relative;border:2px solid #c8884a;outline:1px solid #3a1c08;background:rgba(13,13,36,.75)}
+#padbox canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#padbox>i{position:absolute;left:5%;right:5%;top:70%;height:1px;background:#5a4a3a}
+#padx{position:absolute;left:5%;bottom:calc(30% + 2rem);opacity:.6}
+#padhint{position:absolute;left:0;right:0;top:26%;display:flex;flex-direction:column;align-items:center;gap:6rem}
+#padx,#padhint{pointer-events:none}
+#padbtn{flex:none;display:flex;gap:8px;justify-content:center;height:max(20rem,min(48px,16vh))}
+#padbtn .chip{flex:1;max-width:100rem;height:100%}
+#padbtn .chip.off{opacity:.35;pointer-events:none}
+#endmini img{width:88%;flex:1;min-height:0;object-fit:contain;background:#0d0d24;border:1rem solid #4f8a4f}
+</style>
+<script src="../menu/sotnart.js"></script>
+<script src="../menu/sotnfont.js"></script>
+<script src="../menu/sotnmap.js"></script>
+<script src="../menu/screen.js"></script>
+</head>
+<body>
+<div id="app">
+<div id="endmini" onclick="miniTap()"></div>
+<div id="quiet"><img id="logo" alt="" style="display:none"><div id="name"></div><div id="qstats"></div><div id="qend"></div></div>
+<div id="endc"></div>
+<div id="play">
+  <div id="strip"></div>
+  <div id="spells"></div>
+  <div id="mapwin"><canvas id="map"></canvas><canvas id="frame"></canvas><div id="hint"></div></div>
+  <!-- 0.14: the tabs at the bottom , where most games keep them; under the strip until 0.13 -->
+  <div id="tabs"><span data-t="map"></span><span data-t="spells"></span></div>
+</div>
+</div>
+<div id="railBtn" onclick="railToggle()"></div>
+<div id="pad"><div id="padbox"><i></i><canvas></canvas><div id="padx"></div><div id="padhint"></div></div><div id="padbtn"></div></div>
+<script>
+'use strict';
+var B = window.XenoLink;   /* the app's live-RAM bridge (MainActivity.LinkBridge) */
+var N = window.Native;     /* MainActivity.LinkNative: panelOn, railDrawer, railGeom */
+/* 0.11: THIS SCREEN: the page over the game, a panel 2/3 of the width (Xenogears Dual's panel-only layout) */
+var PANEL = location.hash === '#panel' || !!(N && N.panelOn && N.panelOn()) || !!(B && B.panelOn && B.panelOn());
+if (PANEL) document.documentElement.classList.add('panel');
+/* 0.21: the screen look; on one screen only over the panel, never the game beside it (which has its own) */
+function lookIs(v){ screenLook(v, PANEL ? $('app') : document.body); }
+var railIsOpen = false, compact = false;
+function fit(){
+  var ds = document.documentElement.style, W = innerWidth, H = innerHeight, pw = PANEL ? Math.round(W * 2 / 3) : W;
+  var u = Math.min(pw / 320, H / 240), d = devicePixelRatio || 1, n = Math.floor(u * d + 0.001); if (n >= 2) u = n / d;
+  ds.fontSize = u + 'px';
+  if (PANEL) {
+    /* the shrunk end card: 4:3, 30% of the height, at most a third of the width (PanelGeom.compactH / compactW) */
+    var ch = Math.min(Math.round(H * 0.3), Math.round(W / 3 * 3 / 4)), cw = Math.round(ch * 4 / 3);
+    ds.setProperty('--pw', pw + 'px'); ds.setProperty('--cw', cw + 'px'); ds.setProperty('--ch', ch + 'px');
+    railReport();
+  }
+  size(); if (compact) miniDraw();
+  sigState(); if (padUp) padDraw();
+}
+/* tell the app where the page takes taps: the panel (or the small box) and the arrow's target, as fractions of the screen */
+function railReport(){
+  if (!N || !N.railGeom) return;
+  var u = parseFloat(document.documentElement.style.fontSize) || 1, W = innerWidth, H = innerHeight;
+  var pw = compact ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw')) : Math.round(W * 2 / 3);
+  try { N.railGeom(pw / W, Math.max(26 * u, 48) / W, Math.max(44 * u, 64) / H); } catch(e){}
+}
+function railArrow(){ $('railBtn').innerHTML = '<svg viewBox="0 0 12 12"><path d="' + (railIsOpen ? 'M4 1L9 6L4 11Z' : 'M8 1L3 6L8 11Z') + '" fill="#e8c070"/></svg>'; }
+function railOpen(on){
+  on = !!on;
+  /* shut with the signing field up: the field folds and the panel goes at once, no slide over the game */
+  if (!on && padUp) { padClose(); document.documentElement.classList.add('nowait'); setTimeout(function(){ document.documentElement.classList.remove('nowait'); }, 60); }
+  if (!on && compact) { compactSet(false); endClose(); }   /* shutting the panel while the box is up closes the card too */
+  if (on === railIsOpen) return;
+  railIsOpen = on; document.documentElement.classList.toggle('open', on); railArrow();
+  if (N && N.railDrawer) try { N.railDrawer(on); } catch(e){}
+}
+function railToggle(){ if (!PANEL) return; var open = !railIsOpen;
+  railOpen(open); if (open && END && END.live && END.closed) endReopen(); }   /* a card closed by mistake comes back while its ending runs (0.16) */
+   /* the arrow, the pause menu's LINK PANEL, the panel combo */
+window.railToggle = railToggle;
+function compactSet(on){ if (compact !== !!on) swapAt = Date.now(); compact = !!on; document.documentElement.classList.toggle('compact', compact); railReport(); if (compact) miniDraw(); }
+/* the box: the run's time as large as fits, the date under it, then the signature */
+function miniDraw(){
+  if (!END) return;
+  var D = END.d, u = parseFloat(document.documentElement.style.fontSize) || 1, cw = $('app').clientWidth, ch = $('app').clientHeight;
+  var tm = D.h == null ? '-' : D.h + ':' + p2(D.m) + ':' + p2(D.s), dt = (END.ts || '').slice(0, 10);
+  var g = 8 * u, ts = Math.max(1, Math.min(6, Math.floor(cw * 0.88 / (tm.length * g)), Math.floor(ch * 0.3 / g)));
+  var dsc = Math.max(1, Math.min(3, Math.floor(cw * 0.88 / (dt.length * g)), Math.floor(ch * 0.14 / g)));
+  var src = hasInk() ? inkPng(600, 300, 12) : oldSig();   /* a thick pen: the box is small */
+  $('app').style.setProperty('--mg', Math.round(ch * 0.04) + 'px');
+  $('endmini').innerHTML = '<div style="height:' + ts * g + 'px;display:flex;align-items:center"><span style="display:inline-block;transform:scale(' + ts + ')">' + T(tm, 'w') + '</span></div>'
+    + '<div style="height:' + dsc * g + 'px;display:flex;align-items:center"><span style="display:inline-block;transform:scale(' + dsc + ')">' + T(dt, 'n') + '</span></div>'
+    + (src ? '<img alt="" src="' + src + '">' : '');
+}
+function miniTap(){ compactSet(false); if (END) { END.open = true; endKeep(); } endShownKey = ''; endView(true); }
+var IDS = /^(SLUS00067|SLPM86023|SLES00524)$/i;
+var $ = function(id){ return document.getElementById(id); };
+function hexBytes(h){ var u = new Uint8Array(h.length >> 1); for (var i = 0; i < u.length; i++) u[i] = parseInt(h.substr(i * 2, 2), 16); return u; }
+function u32(a){ var v = B.u32(a); return v < 0 ? -1 : v; }
+
+/* ---- the quiet screen ---- */
+function quietHead(){
+  if (ART.logo) { var l = $('logo'); if (l.src !== ART.logo) l.src = ART.logo; l.style.display = ''; $('name').innerHTML = ''; }
+  else $('name').innerHTML = T('SYMPHONY OF THE NIGHT', 'g');
+}
+
+/* ---- the map ---- */
+var blue = ART.map ? ART.bytes(ART.map) : null, pal = ART.mpal ? SM.palette(ART.bytes(ART.mpal)) : null;
+var pic = document.createElement('canvas'); pic.width = pic.height = 256;   /* the map as the game draws it, turned round in the inverted castle */
+var view = localStorage.getItem('sotnview') || 'near';
+var st = { key:'', inv:false, rx:-1, ry:-1, bounds:null, on:false };
+function paint(img, inv){
+  var x = pic.getContext('2d'), id = x.createImageData(256, 256), d = id.data;
+  for (var y = 0; y < 256; y++) for (var xx = 0; xx < 256; xx++) {
+    var c = pal[SM.get(img, xx, y)], o = inv ? ((255 - y) * 256 + 255 - xx) * 4 : (y * 256 + xx) * 4;
+    d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = c[3];
+  }
+  x.putImageData(id, 0, 0);
+}
+function size(){ var c = $('map'), r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+  c.width = Math.max(1, Math.round(r.width * d)); c.height = Math.max(1, Math.round(r.height * d)); draw(); frame(); }
+
+/* ---- the frame ---- */
+var FR = (function(){
+  if (!ART.fblk || !ART.fpal) return null;
+  var blk = ART.bytes(ART.fblk), fp = SM.palette(ART.bytes(ART.fpal));
+  function crop(x0, y0, w, h){
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var x = c.getContext('2d'), id = x.createImageData(w, h);
+    for (var y = 0; y < h; y++) for (var xx = 0; xx < w; xx++) {
+      var v = blk[(y0 + y) * 64 + ((x0 + xx) >> 1)], p = (x0 + xx) & 1 ? v >> 4 : v & 15, col = fp[p], o = (y * w + xx) * 4;
+      id.data[o] = col[0]; id.data[o + 1] = col[1]; id.data[o + 2] = col[2]; id.data[o + 3] = col[3];
+    }
+    x.putImageData(id, 0, 0); return c;
+  }
+  /* corner 32 x 32 from (65, 65); the top edge 16 x 8 from (81, 100); the left edge 8 x 8 from (65, 98) */
+  return { k:32, corner:crop(65, 65, 32, 32), h:crop(81, 100, 16, 8), v:crop(65, 98, 8, 8) };
+})();
+if (!FR) $('mapwin').classList.add('plain');
+function frame(){
+  var c = $('frame'), x = c.getContext('2d'), W = c.width = $('map').width, H = c.height = $('map').height;
+  x.clearRect(0, 0, W, H); if (!FR) return;
+  x.imageSmoothingEnabled = false;
+  var s = Math.max(1, Math.round(parseFloat(document.documentElement.style.fontSize) * (devicePixelRatio || 1)));
+  /* one piece, mirrored: fx / fy flip it about its own box at (px, py) */
+  function put(img, px, py, fx, fy){ x.save(); x.translate(px + (fx ? img.width * s : 0), py + (fy ? img.height * s : 0)); x.scale(fx ? -1 : 1, fy ? -1 : 1);
+    x.drawImage(img, 0, 0, img.width * s, img.height * s); x.restore(); }
+  for (var px = 0; px < W; px += 16 * s) { put(FR.h, px, 0, false, false); put(FR.h, px, H - 8 * s, false, true); }
+  for (var py = 0; py < H; py += 8 * s) { put(FR.v, 0, py, false, false); put(FR.v, W - 8 * s, py, true, false); }
+  var K = FR.k * s;
+  put(FR.corner, 0, 0, false, false); put(FR.corner, W - K, 0, true, false); put(FR.corner, 0, H - K, false, true); put(FR.corner, W - K, H - K, true, true);
+}
+/* rooms on screen: NEAR shows about 30 x 17 rooms round Alucard; WHOLE fits every room seen. Whole device pixels a map pixel. */
+function draw(){
+  var c = $('map'), x = c.getContext('2d'), W = c.width, H = c.height;
+  x.imageSmoothingEnabled = false; x.clearRect(0, 0, W, H);
+  if (!st.on) return;
+  var b = st.bounds || [0, 0, 63, 63], s, cx, cy;
+  /* the room in picture pixels: a room is 4 pixels, its inside 3 (one wall pixel shared); the inverted castle sits one pixel left and up */
+  var o = st.inv ? 0 : 1, px = st.rx * 4 + o, py = st.ry * 4 + o;
+  if (view === 'whole') {
+    var bw = (b[2] - b[0] + 1) * 4 + 1, bh = (b[3] - b[1] + 1) * 4 + 1;
+    s = Math.max(1, Math.floor(Math.min(W / (bw + 8), H / (bh + 8))));
+    cx = (b[0] * 4 + bw / 2); cy = (b[1] * 4 + bh / 2);
+  } else {
+    s = Math.max(1, Math.floor(Math.min(W / 124, H / 70)));
+    cx = px + 1.5; cy = py + 1.5;
+  }
+  var ox = Math.round(W / 2 - cx * s), oy = Math.round(H / 2 - cy * s);
+  x.drawImage(pic, ox, oy, 256 * s, 256 * s);
+  /* Alucard's room: its inside blinks white, as on the game's own map */
+  if (st.rx >= 0 && (Date.now() >> 8) & 1) { x.fillStyle = '#f8f8f8'; x.fillRect(ox + px * s, oy + py * s, 3 * s, 3 * s); }
+}
+$('mapwin').addEventListener('click', function(){ view = view === 'near' ? 'whole' : 'near'; localStorage.setItem('sotnview', view); hint(); draw(); });
+function hint(){ $('hint').innerHTML = T(view === 'near' ? 'NEAR' : 'WHOLE', 'g'); }
+
+/* ---- the strip ---- */
+function stats(){
+  var hp = u32(0x97BA0), hpm = u32(0x97BA4), ht = u32(0x97BA8), mp = u32(0x97BB0), mpm = u32(0x97BB4);
+  if (!(hpm > 0 && hpm < 10000 && hp >= 0 && hp <= hpm)) return '';
+  var bar = function(v, m, c){ return '<b class="bar"><i style="width:' + Math.min(100, Math.round(v * 100 / Math.max(1, m))) + '%;background:' + c + '"></i></b>'; };
+  return '<span><b>' + T('HP', 'y') + T(String(hp)) + '</b>' + bar(hp, hpm, '#e8c040') + '</span><span><b>' + T('MP', 'c') + T(String(mp)) + '</b>' + bar(mp, mpm, '#58a8f0') + '</span><span><b>' + T('HEART', 'r') + T(String(ht)) + '</b></span>';
+}
+
+/* ---- SPELLS (0.9) ----
+   The spells learned, in the order the game's own menu has them (g_Status.spells 0x80097982: id | 0x80 once known), each with
+   its name and MP cost from the game's table in RAM (g_SpellDefs 0x800A8410, 0x1C each: name, motion, ..., MP at +0x0C) and its
+   motion as arrows. The game keeps the motion as character codes E0-E7 (back, up-back, up, up-forward, forward, down-forward,
+   down, down-back; C0 D2 = hold), drawn from a font page of its own; these arrows are this page's own 8 x 8 pixels. A tap
+   casts it: the core puts the motion in (MainActivity.castSpell); a spell that can't be cast now (MP, form) is dimmed. */
+var tab = localStorage.getItem('sotntab') || 'map';
+var ARROW = (function(){
+  /* one arrow pointing up, turned for the rest; a diagonal is its own */
+  var up = ['...##...', '..####..', '.######.', '########', '...##...', '...##...', '...##...', '........'];
+  var ur = ['.######.', '..#####.', '...####.', '..#####.', '.###.##.', '###...#.', '.#......', '........'];
+  function img(rows, rot, gold){
+    var c = document.createElement('canvas'); c.width = c.height = 8; var x = c.getContext('2d');
+    for (var y = 0; y < 8; y++) for (var xx = 0; xx < 8; xx++) {
+      var sx = xx, sy = y;
+      for (var r = 0; r < rot; r++) { var t = sx; sx = sy; sy = 7 - t; }   /* a quarter turn clockwise each */
+      if (rows[sy][sx] === '#') { x.fillStyle = gold; x.fillRect(xx, y, 1, 1); }
+    }
+    return c.toDataURL();
+  }
+  var g = '#e8c070', m = {};
+  /* codes: E0 back (left), E1 up-back, E2 up, E3 up-forward, E4 forward (right), E5 down-forward, E6 down, E7 down-back */
+  m[0xE2] = img(up, 0, g); m[0xE4] = img(up, 1, g); m[0xE6] = img(up, 2, g); m[0xE0] = img(up, 3, g);
+  m[0xE3] = img(ur, 0, g); m[0xE5] = img(ur, 1, g); m[0xE7] = img(ur, 2, g); m[0xE1] = img(ur, 3, g);
+  return m;
+})();
+var SPDEF = null, lastSp = '';
+function ascii(h){ var s = ''; for (var i = 0; i + 1 < h.length; i += 2) { var c = parseInt(h.substr(i, 2), 16); if (!c) break; s += String.fromCharCode(c); } return s; }
+function spellDefs(){
+  if (SPDEF) return SPDEF;
+  var d = hexBytes(B.readHex(0xA8410, 8 * 0x1C)), out = [];
+  if (d.length < 8 * 0x1C) return null;
+  for (var i = 0; i < 8; i++) {
+    var o = i * 0x1C, np = d[o] | d[o + 1] << 8 | d[o + 2] << 16, cp = d[o + 4] | d[o + 5] << 8 | d[o + 6] << 16;
+    if (d[o + 3] !== 0x80 || d[o + 7] !== 0x80) return null;
+    out.push({ name: ascii(B.readHex(np, 24)), move: hexBytes(B.readHex(cp, 12)), mp: d[o + 0x0C] });
+  }
+  return (SPDEF = out);
+}
+function moveHtml(mv){
+  var h = '';
+  for (var i = 0; i < mv.length && mv[i] !== 0xFF; i++) {
+    if (mv[i] === 0xC0 && mv[i + 1] === 0xD2) { h += T('HOLD', 'g'); i++; continue; }
+    if (ARROW[mv[i]]) h += '<img alt="" src="' + ARROW[mv[i]] + '">';
+  }
+  return h;
+}
+function spells(){
+  var defs = spellDefs(); if (!defs) return;
+  var known = hexBytes(B.readHex(0x97982, 8)), mp = u32(0x97BB0), st = u32(0x72F2C), step = u32(0x73404) & 0xFFFF;
+  var rows = [], key = '';
+  for (var i = 0; i < 8; i++) {
+    if (!(known[i] & 0x80)) continue;
+    var id = known[i] & 0x7F; if (id > 7) continue;
+    var form = id === 6 ? (st & 1) : id === 4 ? (st & 4) : (!(st & 7) && step <= 2);
+    var can = mp >= defs[id].mp && !!form;
+    rows.push({ id: id, can: can }); key += id + (can ? '+' : '-');
+  }
+  key += mp;
+  if (key === lastSp) return; lastSp = key;
+  var h = rows.map(function(r){ var d = defs[r.id];
+    return '<div class="spr' + (r.can ? '' : ' off') + '" data-id="' + r.id + '"><span class="nm">' + T(d.name.toUpperCase(), 'w') + '</span><span class="mv">'
+      + moveHtml(d.move) + '</span>' + T('MP', 'c') + T(String(d.mp)) + '</div>'; }).join('');
+  $('spells').innerHTML = h || '<div id="spnone">' + T('NO SPELLS YET', 'g') + T('PUT ONE IN BY HAND ONCE TO LEARN IT', 'g') + '</div>';
+}
+$('spells').addEventListener('click', function(e){
+  var r = e.target.closest ? e.target.closest('.spr') : null;
+  if (r && B && B.castSpell) B.castSpell(+r.getAttribute('data-id'));
+});
+function setTab(t){ tab = t; localStorage.setItem('sotntab', t); document.body.classList.toggle('sp', t === 'spells');
+  [].forEach.call(document.querySelectorAll('#tabs>span'), function(s){ s.classList.toggle('on', s.getAttribute('data-t') === t);
+    s.innerHTML = T(s.getAttribute('data-t') === 'map' ? 'MAP' : 'SPELLS', s.getAttribute('data-t') === t ? 'y' : 'g'); });
+  lastSp = ''; if (t === 'map') size(); else if (st.on) spells(); }
+[].forEach.call(document.querySelectorAll('#tabs>span'), function(s){ s.addEventListener('click', function(){ setTab(s.getAttribute('data-t')); }); });
+
+/* ---- THE END (0.10) ----
+   Dual Playbook 05 "End report". The game says it's ending itself: g_GameState (0x8003C734) becomes 9, Game_Ending, the moment
+   a final fight hands over (sotn-decomp boss/rbo6, st/rcen, boss/bo6), and g_EndingVariant (0x800978B4) says which ending:
+   1 worst and 2 bad (Richter struck down, without or with the Holy Glasses), 3 good and 5 best (Dracula, under or over 196%),
+   4 Richter's own (Shaft, playing as Richter). It stays 9 through the epilogue and the credits (about six minutes), then the
+   game goes back to the title (0, then 1). The card's numbers are taken the moment it starts (END.d): the play timer goes on
+   through the ending and the epilogue's load sets it back a little. The card stays while the ending plays and, once signed,
+   after it, until CLOSE; CLOSE holds until the ending is over (no new blank card while the credits still run). A card never
+   saved is kept (localStorage sotnend) and offered again on the quiet screen (LAST ENDING). SAVE keeps it with the signature,
+   the last 20, in sotnhall: Settings > SIGNED RUNS in the launcher (0.12; on the quiet screen until 0.11). */
+var A_GSTATE = 0x3C734, A_ENDVAR = 0x978B4, A_CHAR = 0x3C9A0, ENDSTATE = 9;
+var END = null;
+try { END = JSON.parse(localStorage.getItem('sotnend') || 'null'); if (END && !END.d) END = null; if (END && !Array.isArray(END.s)) END.s = []; } catch(e) { END = null; }
+function endKeep(){ try { localStorage.setItem('sotnend', JSON.stringify(END ? { d: END.d, saved: END.saved, closed: END.closed, live: END.live, ts: END.ts || '', s: inkShort(END.s) } : null)); } catch(e){} }
+function s32(a){ var v = u32(a); return v < 0 ? null : (v > 0x7FFFFFFF ? v - 0x100000000 : v); }
+function endData(){
+  var rel = hexBytes(B.readHex(0x97964, 30)), sp = hexBytes(B.readHex(0x97982, 8)), r = 0, s = 0;
+  for (var i = 0; i < 30; i++) if (i !== 23 && i !== 24 && (rel[i] & 1)) r++;   /* 23, 24: the Japanese disc's two cards */
+  for (var k = 0; k < 8; k++) if (sp[k] & 0x80) s++;
+  var nm = ascii(B.readHex(0x97B90, 12)).replace(/\s+$/, '');
+  return { v: s32(A_ENDVAR), ch: s32(A_CHAR), name: nm, h: s32(0x97C30), m: s32(0x97C34), s: s32(0x97C38), rooms: s32(0x3C760),
+    lv: s32(0x97BE8), exp: s32(0x97BEC), gold: s32(0x97BF0), kills: s32(0x97BF4), relics: r, spells: s,
+    hp: s32(0x97BA4), mp: s32(0x97BB4), hearts: s32(0x97BAC), date: stampOf(new Date()) };
+}
+var ENDINGS = { 1: ['THE WORST ENDING', 'RICHTER STRUCK DOWN'], 2: ['A BAD ENDING', 'RICHTER STRUCK DOWN'], 3: ['A GOOD ENDING', 'DRACULA DEFEATED'],
+  4: ['RICHTER\'S ENDING', 'SHAFT DEFEATED'], 5: ['THE BEST ENDING', 'DRACULA DEFEATED'] };
+function p2(n){ return (n < 10 ? '0' : '') + n; }
+function stampOf(d){ return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); }
+function pct(rooms){ return (Math.floor(rooms * 1000 / 942) / 10).toFixed(1) + '%'; }
+function tile(label, val, frac, col){
+  return '<div class="tile"><div class="row">' + T(label, 'g') + '<span class="sp"></span>' + T(val, col || 'w') + '</div>'
+    + (frac == null ? '' : '<b class="bar"><i style="width:' + Math.max(0, Math.min(100, Math.round(frac * 100))) + '%;background:#e8c040"></i></b>') + '</div>';
+}
+function endHtml(D){
+  var e = ENDINGS[D.v] || ['', ''], ric = D.ch === 1;
+  var h = '<div class="endhd">' + (ART.logo ? '<img alt="" src="' + ART.logo + '">' : '') + '<div class="col"><div class="big">' + T('THE END', 'y') + '</div>'
+    + (e[0] ? '<div>' + T(e[0], 'n') + '</div><div>' + T(e[1], 'g') + '</div>' : '') + '</div></div><div class="tiles">';
+  h += tile('NAME', (D.name || (ric ? 'RICHTER' : 'ALUCARD')).toUpperCase(), null, 'y');
+  h += tile('TIME', D.h == null ? '-' : D.h + ':' + p2(D.m) + ':' + p2(D.s), null, 'w');
+  h += tile('ROOMS', D.rooms == null ? '-' : pct(D.rooms), D.rooms == null ? null : D.rooms / 1890, 'n');
+  if (!ric) {
+    h += tile('LEVEL', String(D.lv), D.lv / 99);
+    h += tile('RELICS', D.relics + '/28', D.relics / 28);
+    h += tile('SPELLS', D.spells + '/8', D.spells / 8);
+    h += tile('KILLS', String(D.kills));
+    h += tile('GOLD', String(D.gold), null, 'y');
+    h += '<div class="tile" style="grid-column:1 / span 2"><div class="row">' + T('MAX', 'g') + '<span class="sp"></span>' + T('HP', 'y') + T(String(D.hp))
+      + '<span class="sp"></span>' + T('MP', 'c') + T(String(D.mp)) + '<span class="sp"></span>' + T('HEARTS', 'r') + T(String(D.hearts)) + '</div></div>';
+  }
+  return h + '</div><div id="sigslot"></div><div class="endft">' + T('THANK YOU FOR PLAYING', 'g') + '</div>';
+}
+/* ---- signing (0.16, Dual Playbook 05 "Tap to sign: the field fills the screen", from Portrait of Ruin Dual 0.59) ----
+   The card's field is a button: a tap on it, a stroke begun on it, or SIGN opens #pad, the whole screen this page is on, with
+   CLEAR, BACK and SAVE. On one screen the page already lies over all of it; the app only has to hand it every touch and, beside
+   the game, give it the whole display (N.panelFull). SAVE keeps the card and shows it signed (on one screen, the small box); BACK
+   keeps the ink. END.s is the ink: strokes of [x, y], both as shares of the pad's shorter side, so a signature keeps its
+   proportions wherever it's drawn. Runs signed before 0.16 have only their picture. */
+var SIGW = null, endShownKey = '', padUp = false, pen = null, swapAt = 0;
+var downs = {}, dead = {};   /* pointers on the glass; and those whose whole press does nothing */
+function hasInk(){ return !!(END && END.s && END.s.length); }
+function inkShort(s){ return (s || []).map(function(st){ return st.map(function(p){ return [+p[0].toFixed(4), +p[1].toFixed(4)]; }); }); }
+function ink(g, strokes, ox, oy, k, width){
+  g.strokeStyle = '#f0e0b0'; g.lineWidth = width; g.lineCap = g.lineJoin = 'round';
+  strokes.forEach(function(st){ g.beginPath();
+    st.forEach(function(p, i){ if (i) g.lineTo(ox + p[0] * k, oy + p[1] * k); else g.moveTo(ox + p[0] * k, oy + p[1] * k); });
+    if (st.length === 1) g.lineTo(ox + st[0][0] * k + 0.5, oy + st[0][1] * k);
+    g.stroke(); });
+}
+/* fitted: as large as fits, centred, never past 1.6 times the target's width a unit, so a dot stays a dot */
+function inkFit(g, strokes, w, h, width){
+  var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, m = width * 2;
+  strokes.forEach(function(st){ st.forEach(function(p){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }); });
+  if (x1 < x0) return;
+  var k = Math.min((w - 2 * m) / Math.max(0.004, x1 - x0), (h - 2 * m) / Math.max(0.004, y1 - y0), (w - 2 * m) * 1.6);
+  ink(g, strokes, w / 2 - (x0 + x1) / 2 * k, h / 2 - (y0 + y1) / 2 * k, k, width);
+}
+function inkPng(w, h, width){ var c = document.createElement('canvas'); c.width = w; c.height = h; inkFit(c.getContext('2d'), END.s, w, h, width); return c.toDataURL(); }
+function sameRun(e){ return !!(e && e.d && END && e.d.date === END.d.date); }
+function oldSig(){ if (!END || !END.saved) return ''; var e = hallRead().filter(sameRun).pop(); return e && /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(e.sig) ? e.sig : ''; }
+function put(el, h){ if (el.__h !== h) { el.__h = h; el.innerHTML = h; } }   /* only when it changes: a button redrawn under a finger loses the tap */
+function canvasTo(c){ var d = devicePixelRatio || 1, w = Math.max(1, Math.round(c.clientWidth * d)), h = Math.max(1, Math.round(c.clientHeight * d));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } var g = c.getContext('2d'); g.clearRect(0, 0, w, h); return g; }
+/* the second tap of a double tap would land on whatever took the first one's button's place (the pad, the card, the box): for
+   250 ms after each swap a press does nothing, its lift too. And while one finger writes, any other is a resting palm. */
+function guard(e){ downs[e.pointerId] = 1; delete dead[e.pointerId];
+  if (Date.now() - swapAt < 250 || pen) { dead[e.pointerId] = 1; e.stopPropagation(); e.preventDefault(); } }
+function gone(e){ delete downs[e.pointerId]; }
+addEventListener('pointerdown', guard, true);
+addEventListener('pointerup', gone, true); addEventListener('pointercancel', gone, true);
+addEventListener('click', function(e){ if (dead[e.pointerId]) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+/* a chip acts as the finger lifts on it, not on the click: Chromium sends no click for a tap right after a stroke (SAVE straight
+   after writing did nothing, 25 times in 80). The click that does come is spent. */
+var chipDown = null;
+function chipAt(e){ var c = document.elementFromPoint(e.clientX, e.clientY); return c && c.closest ? c.closest('.chip') : null; }
+addEventListener('pointerdown', function(e){ if (chipDown) return; var c = chipAt(e); if (c) chipDown = { id: e.pointerId, fn: c.getAttribute('onclick') }; });
+addEventListener('pointerup', function(e){ var d = chipDown; if (!d || d.id !== e.pointerId) return; chipDown = null; if (dead[d.id]) return;
+  var c = chipAt(e); if (c && c.getAttribute('onclick') === d.fn) { dead[d.id] = 1; c.onclick(); } });
+addEventListener('pointercancel', function(e){ if (chipDown && chipDown.id === e.pointerId) chipDown = null; });
+function padOpen(){ if (!END || padUp) return; padUp = true; pen = null; swapAt = Date.now(); END.msg = '';
+  document.documentElement.classList.add('pad'); if (N && N.panelFull) try { N.panelFull(true); } catch(e){}
+  padDraw(); }
+function padClose(){ if (!padUp) return; padUp = false; pen = null; swapAt = Date.now(); document.documentElement.classList.remove('pad');
+  if (N && N.panelFull) try { N.panelFull(false); } catch(e){}
+  endKeep(); sigState(); }
+window.onPadShut = padClose;   /* the app: BACK or PAUSE MENU with the pad up, the pause menu opening */
+function padDraw(){
+  var c = $('padbox').querySelector('canvas'), g = canvasTo(c);
+  ink(g, END.s, 0, 0, Math.min(c.width, c.height), 4 * (devicePixelRatio || 1));
+  put($('padx'), T('X', 'g'));
+  put($('padhint'), hasInk() ? '' : '<div>' + T('SIGN YOUR CARD', 'y') + '</div><div>' + T('WRITE ANYWHERE IN THE BOX', 'g') + '</div>');
+  put($('padbtn'), chip('CLEAR', false, 'sigClear()', !hasInk()) + chip('BACK', false, 'padClose()') + chip('SAVE', true, 'sigSave()', !hasInk() || END.saved));
+}
+(function(){
+  var c = $('padbox').querySelector('canvas');
+  function at(e){ var r = c.getBoundingClientRect(), u = Math.min(r.width, r.height);
+    return [Math.max(0, Math.min(r.width, e.clientX - r.left)) / u, Math.max(0, Math.min(r.height, e.clientY - r.top)) / u]; }
+  c.addEventListener('pointerdown', function(e){ if (pen || !padUp || !END) return; e.preventDefault();
+    for (var id in downs) if (+id !== e.pointerId) dead[id] = 1;   /* a palm already down: its lift presses nothing */
+    try { c.setPointerCapture(e.pointerId); } catch(x){}
+    pen = { id: e.pointerId, st: [at(e)] }; END.s.push(pen.st); END.ink = true; END.saved = false; END.ts = ''; padDraw(); });
+  c.addEventListener('pointermove', function(e){ if (!pen || e.pointerId !== pen.id) return; e.preventDefault();
+    var l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (l.length ? l : [e]).forEach(function(q){ pen.st.push(at(q)); }); padDraw(); });
+  function up(e){ if (pen && e.pointerId === pen.id) { pen = null; endKeep(); } }
+  c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+})();
+function sigEl(){
+  if (SIGW) return SIGW;
+  var w = document.createElement('div'); w.className = 'sigrow';
+  w.innerHTML = '<div id="sigbox" role="button" aria-label="TAP TO SIGN"><canvas></canvas><div></div></div><div class="sigside"><div id="sigts"></div>'
+    + '<div class="btns" id="sigbtn"></div><div id="sigmsg"></div></div>';
+  var b = w.querySelector('#sigbox'), id = null;
+  b.addEventListener('pointerdown', function(e){ id = e.pointerId; try { b.setPointerCapture(id); } catch(x){} });
+  b.addEventListener('pointerup', function(e){ if (e.pointerId !== id) return; id = null; dead[e.pointerId] = 1; padOpen(); });   /* as the finger lifts; the click after it is spent */
+  b.addEventListener('pointercancel', function(){ id = null; });
+  setInterval(function(){ if (SIGW && SIGW.parentNode && END && !END.saved && !padUp) sigState(); }, 1000);   /* the date and time tick until SAVE */
+  return (SIGW = w);
+}
+function chip(label, go, fn, off){ return '<span class="chip' + (go ? ' go' : '') + (off ? ' off' : '') + '" onclick="' + fn + '">' + T(label, go ? 'y' : 'w') + '</span>'; }
+function sigState(){
+  if (!SIGW || !SIGW.parentNode || !END) return; var s = !!END.saved; SIGW.classList.toggle('done', s);
+  var ts = END.ts || stampOf(new Date());   /* the date and the time on a line each, beside the field */
+  put(SIGW.querySelector('#sigts'), '<div>' + T(ts.slice(0, 10), s ? 'n' : 'w') + '</div><div>' + T(ts.slice(11), s ? 'n' : 'w') + '</div>');
+  put(SIGW.querySelector('#sigbtn'), (s ? chip('SIGN AGAIN', false, 'padOpen()') : hasInk() ? chip('SAVE', true, 'sigSave()') : chip('SIGN', true, 'padOpen()')) + chip('CLOSE', false, 'endClose()'));
+  put(SIGW.querySelector('#sigmsg'), END.msg ? T(END.msg, s ? 'n' : 'r') : '');
+  var c = SIGW.querySelector('canvas'), g = canvasTo(c), old = hasInk() ? '' : oldSig();
+  if (hasInk()) inkFit(g, END.s, c.width, c.height, Math.max(1.5, Math.min(3, c.clientWidth / 140)) * (devicePixelRatio || 1));
+  put(SIGW.querySelector('#sigbox>div'), hasInk() ? '' : old ? '<img alt="" src="' + old + '">' : T('TAP TO SIGN', 'c'));
+}
+function sigClear(){ if (END) { END.s = []; END.ink = false; END.saved = false; END.ts = ''; END.msg = ''; endKeep(); } if (padUp) padDraw(); sigState(); }
+function hallRead(){ try { var h = JSON.parse(localStorage.getItem('sotnhall') || '[]'); return Array.isArray(h) ? h : []; } catch(e) { return []; } }
+function sigSave(){
+  if (!END || END.saved || !hasInk()) return;
+  var ts = stampOf(new Date()), e = document.createElement('canvas'); e.width = 900; e.height = 360;
+  var g = e.getContext('2d'); g.fillStyle = '#0d0d24'; g.fillRect(0, 0, 900, 360); inkFit(g, END.s, 900, 300, 9);
+  g.fillStyle = '#9cf58a'; g.font = '40px monospace'; g.fillText(ts, 16, 344);   /* the time goes with the picture wherever it goes */
+  /* signed again: the same run, not a second one. The picture is for the launcher's SIGNED RUNS, the strokes for keeps (u: 1) */
+  var h = hallRead().filter(function(x){ return !sameRun(x); }); h.push({ ts: ts, d: END.d, sig: e.toDataURL('image/png'), u: 1, s: inkShort(END.s) }); h = h.slice(-20);
+  var txt = JSON.stringify(h); try { localStorage.setItem('sotnhall', txt); } catch(x) {}
+  if (localStorage.getItem('sotnhall') !== txt) { END.msg = 'COULD NOT SAVE.'; padClose(); sigState(); return; }
+  END.saved = true; END.ts = ts; END.msg = 'SAVED.'; endKeep();
+  if (PANEL && railIsOpen) compactSet(true);   /* 0.11: on one screen the card shrinks to a box, so the credits stay in view (before the pad goes: straight to the box) */
+  padClose(); swapAt = Date.now(); sigState();
+}
+function endClose(){ padClose(); if (END) { END.closed = true; END.open = false; endKeep(); } swapAt = Date.now(); endShownKey = ''; endView(false); quietEnd();
+  if (PANEL && railIsOpen) railOpen(false); }   /* 0.11: on one screen, back to the game */
+/* is the ending playing now? */
+function endingNow(){ return u32(A_GSTATE) === ENDSTATE; }
+/* END.live: the card belongs to the ending playing now. A new ending (END missing or from an ending that's over) gets a new card;
+   the same one, after a reload or a CLOSE, keeps its own (so CLOSE holds until the credits are over). */
+function endTick(live){
+  if (live && (!END || !END.live)) { padClose(); END = { d: endData(), s: [], ink: false, saved: false, closed: false, live: true, msg: '' }; sigClear(); endKeep(); }
+  if (!live && END && END.live) { END.live = false; endKeep(); }
+  var show = !!(END && !END.closed && (live || END.ink || END.open || padUp));   /* the credits running out never take the pad or unsaved ink away (0.16) */
+    /* a boolean: toggle(name, undefined) flips */
+  endView(show);
+}
+var endWasShown = false;
+function endView(show){
+  document.body.classList.toggle('end', !!show);
+  /* 0.11: on one screen the card slides the panel out by itself when it comes up (once: the arrow can still put it away) */
+  if (PANEL && show && !endWasShown && !(END && END.saved)) railOpen(true);
+  endWasShown = !!show;
+  if (!show) return;
+  var key = JSON.stringify(END.d);
+  if (key !== endShownKey) { $('endc').innerHTML = endHtml(END.d); endShownKey = key; }
+  var s = $('sigslot'); if (s && sigEl().parentNode !== s) s.appendChild(sigEl()); sigState();
+}
+/* the quiet screen: LAST ENDING (a card never saved). The signed ones are under Settings > SIGNED RUNS in the launcher (0.12; the
+   user: "rather than have it always on the dim screen") */
+function quietEnd(){
+  var h = '';
+  if (END && !END.saved) h += chip('LAST ENDING', true, 'endReopen()');
+  if ($('qend').innerHTML !== h) $('qend').innerHTML = h;
+}
+function endReopen(){ if (!END) return; END.closed = false; END.open = true; END.msg = ''; endKeep(); endShownKey = ''; endView(true); }
+
+/* ---- each tick: what's in RAM now ---- */
+var lastStrip = '', lastQ = '';
+function tick(){
+  var inGame = B && B.gameId && IDS.test(B.gameId());
+  if (inGame && B.running()) {
+    var gs = u32(A_GSTATE), ending = gs === ENDSTATE; endTick(ending);
+    var hc = B.readHex(SM.CASTLE_MAP, 0x800), stage = u32(SM.STAGE), inv = !!(stage & 0x20);
+    var any = /[1-9a-f]/.test(inv ? hc.slice(0x800) : hc.slice(0, 0x800));
+    var left = u32(SM.LEFT), top = u32(SM.TOP), px = u32(SM.PX), py = u32(SM.PY);
+    var rx = left + (px >> 8), ry = top + (py >> 8), here = rx >= 0 && rx < 64 && ry >= 0 && ry < 64 && px >= 0 && py >= 0;
+    st.on = !!(blue && pal && any && here) && (gs === 2 || gs === 4);   /* in play or loading a stage; not the ending, title or menus */
+    if (st.on) {
+      var hf = B.readHex(SM.FLAGS, 0x300), key = (inv ? 'i' : 'c') + hc + hf;
+      if (key !== st.key) { var cm = hexBytes(hc); paint(SM.build(blue, cm, hexBytes(hf), inv), inv); st.key = key; st.bounds = SM.bounds(cm, inv); }
+      st.inv = inv; st.rx = rx; st.ry = ry;
+      var rooms = u32(SM.ROOMS), s = stats() + '<span class="sp"></span>' + T((Math.floor(rooms * 1000 / 942) / 10).toFixed(1) + '%', 'n');
+      if (s !== lastStrip) { $('strip').innerHTML = s; lastStrip = s; }
+      if (tab === 'spells') spells();
+    }
+    var q = st.on ? '' : stats();
+    if (q !== lastQ) { $('qstats').innerHTML = q; lastQ = q; }
+  } else if (!inGame) { st.on = false; st.key = ''; if (lastQ) { $('qstats').innerHTML = ''; lastQ = ''; } }
+  quietEnd();
+  /* paused (the menu over the game): the last picture stays */
+  if (document.body.classList.contains('map') !== st.on) { document.body.classList.toggle('map', st.on); if (st.on) size(); }
+}
+/* the disc's art may arrive while this screen is up (the menu reads it the first time a disc is picked) */
+addEventListener('storage', function(e){ if (e.key === 'sotnart') location.reload(); });
+setInterval(function(){ if (!ART.fblk) { try { var c = JSON.parse(localStorage.getItem('sotnart') || 'null'); if (c && c.fblk) location.reload(); } catch(e){} } }, 3000);
+addEventListener('resize', fit);
+railArrow();
+if (N && N.panelFull) try { N.panelFull(false); } catch(e){}   /* a page just loaded has no pad up */
+(function wf(){ if (window.fontReady) { fit(); try { lookIs(B && B.screenLook ? B.screenLook() : 0); } catch(e){} quietHead(); hint(); setTab(tab); tick(); setInterval(tick, 250); setInterval(draw, 128); } else setTimeout(wf, 50); })();
+</script>
+</body>
+</html>

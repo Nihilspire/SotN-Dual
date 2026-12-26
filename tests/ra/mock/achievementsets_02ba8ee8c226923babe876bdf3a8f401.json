@@ -1,0 +1,33 @@
+{"Success":true,"GameId":11248,"Title":"MOCK SET (not RA's)","ConsoleId":12,"ImageIconUrl":"http://mock.invalid/Images/90000.png",
+"RichPresenceGameId":11248,"RichPresencePatch":"","Sets":[{"AchievementSetId":1,"GameId":11248,"Title":null,"Type":"core",
+"ImageIconUrl":"http://mock.invalid/Images/90000.png","Achievements":[
+{"ID":900001,"Title":"Test clock","Description":"20 frames with the play time's low byte (0x059488) changing","Flags":3,"Points":5,
+ "MemAddr":"0xH059488!=d0xH059488.20.","Author":"mock","BadgeName":"90001","Created":1,"Modified":1,"Rarity":3.25,
+ "BadgeURL":"http://elsewhere.invalid/Badge/90001.png"},
+{"ID":900002,"Title":"Test room 307","Description":"The room (16 bits at 0x06F94E) is 307, the story's map, for 2 frames","Flags":3,"Points":5,
+ "MemAddr":"0x 06f94e=307.2.","Author":"mock","BadgeName":"90002","Created":1,"Modified":1,
+ "Rarity":41.5,"Type":"missable"},
+{"ID":900003,"Title":"Test level 20","Description":"Level 20 [the byte at 0x0A0000 is 19] & a “quote” – café; 50% #1 {x} <y> * ~ $9 @ home_base · end","Flags":3,"Points":5,
+ "MemAddr":"0xH0a0000>=19","Author":"mock","BadgeName":"../x","Created":1,"Modified":1},
+{"ID":900004,"Title":"Test 600 frames","Description":"600 frames with the test's fight byte (0x0AFD10) at 0","Flags":3,"Points":5,
+ "MemAddr":"M:0xH0afd10=0.600.","Author":"mock","BadgeName":"90004","Created":1,"Modified":1,"Type":"progression"},
+{"ID":900005,"Title":"Test scratchpad","Description":"The scratchpad's first byte (0x200000, PS1 0x1F800000) is 0xA5 and its last (0x2003FF) 0x5A","Flags":3,"Points":5,
+ "MemAddr":"0xH200000=165_0xH2003ff=90","Author":"mock","BadgeName":"90005","Created":1,"Modified":1},
+{"ID":900006,"Title":"Test past the scratchpad","Description":"Reads 0x200400, past RA's PlayStation map","Flags":3,"Points":5,
+ "MemAddr":"0xH200400=1","Author":"mock","BadgeName":"90006","Created":1,"Modified":1},
+{"ID":900007,"Title":"Test Disc 2 · win","Description":"The test's disc byte (0x0B0000) is 2 for 2 frames, on Disc 2","Flags":3,"Points":5,
+ "MemAddr":"0xH0b0000=2.2.","Author":"mock","BadgeName":"90007","Created":1,"Modified":1,"Type":"win_condition"},
+{"ID":900008,"Title":"Test across","Description":"32 bits at 0x1FFFFE, across main RAM's end and the scratchpad's start, are 0x44332211","Flags":3,"Points":5,
+ "MemAddr":"0xX1ffffe=1144201745","Author":"mock","BadgeName":"90008","Created":1,"Modified":1},
+{"ID":900009,"Title":"Test any disc","Description":"The test byte at 0x0B0004 is 9, on a disc RA doesn't know","Flags":3,"Points":5,
+ "MemAddr":"0xH0b0004=9","Author":"mock","BadgeName":"90009","Created":1,"Modified":1},
+{"ID":101000001,"Title":"Warning: Unknown Emulator","Description":"Made up: stands in for the server's own entry.",
+ "Flags":3,"Points":0,"MemAddr":"1=1.300.","Author":"","BadgeName":"00000","Created":1,"Modified":1,"Rarity":0},
+{"ID":101000002,"Title":"Warning: Outdated Emulator (please update)","Description":"made up: the title alone marks it",
+ "Flags":3,"Points":0,"MemAddr":"1=1.360.","Author":"","BadgeName":"00000","Created":1,"Modified":1,"Rarity":0}
+],"Leaderboards":[]},
+{"AchievementSetId":2,"GameId":99400,"Title":"MOCK BONUS SUBSET","Type":"bonus",
+"ImageIconUrl":"http://mock.invalid/Images/90100.png","Achievements":[
+{"ID":900101,"Title":"Test bonus","Description":"30 frames with main RAM's first byte (0x000000) not 0","Flags":3,"Points":1,
+ "MemAddr":"0xH000000!=0.30.","Author":"mock","BadgeName":"90101","Created":1,"Modified":1}
+],"Leaderboards":[]}]}

@@ -1,0 +1,4 @@
+{
+  global: retro_*; CdromId; CdromLabel; padToggleAnalog; psxCpu; McdFlag; dual_ws_set; dual_ws_picture; dual_mdec_cycle; sotn_ws_config; sotn_ws_tick; sotn_ws_reset; sotn_ws_frame; sotn_ws_borders; sotn_ws_loaded; sotn_ws_info; sotn_gpu_vram; sotn_gpu_status; sotn_gpu_dispx; gpulib_sotn_wide_keep; sotn_ws_playing; sotn_ws_fx_on; sotn_ws_fx;
+  local: *;
+};
