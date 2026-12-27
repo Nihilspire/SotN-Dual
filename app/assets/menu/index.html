@@ -34,6 +34,7 @@ body{font-size:1rem;color:#efefef;font-family:monospace}
 .chip.on{background:#2a2a8a;border-color:#efefef}
 .chip.off{opacity:.35;pointer-events:none}
 .chip.warn{background:#4a1410;border-color:#e8352a}
+.chip.apart{margin-left:8rem}   /* after a text field: room for the red arrow */
 /* a one-of choice (every ON / OFF pair, Bezel, the option rows) as one control, like Material's segmented button: the choices sit in
    one frame, the chosen one filled gold with dark letters and a tick, the others plain (tap one to pick it). The state shows by shape
    and fill as well as colour (WCAG 1.4.1); until 0.48 the choices were loose chips, the chosen one only tinted. */
@@ -56,6 +57,7 @@ input[type=text]{background:#06062a;color:#efefef;border:1rem solid #9ea2c4;font
 .info{display:flex;flex-direction:column;gap:3rem;min-width:0}
 /* the pages with a title bar of their own (MODS, the file picker, SAVE STATES, ACHIEVEMENTS) */
 .top{display:flex;align-items:center;gap:6rem;flex:none}
+.top>.chip:first-child{margin-left:9rem}   /* room for the red arrow, which then starts at the window's edge (until 0.29 the screen cut it off) */
 .logo{width:96rem;height:auto;image-rendering:auto;flex:none}
 .big .t{transform:scale(2);transform-origin:left center}
 .big{height:16rem;display:flex;align-items:center}
@@ -74,6 +76,7 @@ input[type=text]{background:#06062a;color:#efefef;border:1rem solid #9ea2c4;font
 .mb{display:flex;align-items:center;justify-content:center;width:var(--bw,120rem);min-height:max(15rem,42px);padding:0 4rem;
   border:1rem solid #9ea2c4;background:rgba(8,8,56,.9)}
 .mb:focus{border-color:#ffd866;background:#24247a}
+.tight .mcol .mb:focus::before{display:none}   /* no room left of the columns (fitStd): the gold frame alone */
 .mb.off{opacity:.4;pointer-events:none}
 .mb.warn{background:#4a1410;border-color:#e8352a}
 .std .line{flex:none;display:flex;flex-direction:column;align-items:center;gap:2rem;min-height:var(--lh,9rem)}   /* two lines kept free where a button has a note */
@@ -98,7 +101,7 @@ html.sscene .std .line,html.sscene .std .foot{filter:drop-shadow(1rem 0 0 #000) 
 .kb.wait{border-color:#e8352a;background:#4a1410}
 .khd{display:flex;align-items:flex-end;min-height:max(12rem,42px);padding:0 1rem 2rem}
 .kcol{display:flex;flex-direction:column;gap:max(2rem,6px)}
-.kbar{flex:none;display:flex;justify-content:center;gap:8rem}
+.kbar{flex:none;display:flex;justify-content:center;gap:11rem}   /* the red arrow (9rem) stands between two buttons */
 .kbar .mb{width:auto}
 .bot{display:flex;align-items:center;justify-content:space-between;flex:none;height:30rem}
 .side{display:flex;align-items:center;gap:4rem;padding:6rem 0;min-width:80rem}
@@ -108,6 +111,7 @@ html.sscene .std .line,html.sscene .std .foot{filter:drop-shadow(1rem 0 0 #000) 
 .boot{flex:none;width:120rem;height:30rem;cursor:pointer}
 .boot .t{transform:scale(1.5)}
 .files .nav{padding:2rem 0}
+.files .nav:focus::before{left:-9rem}   /* a name has no frame: from 10rem the list cut the arrow's end off */
 .boot .nav:focus::before{left:-26rem}
 /* touch targets (0.48, to the industry's standard): Material's 48 dp, and CSS px are dp
    in Android's WebView (Apple asks 44 pt; WCAG 2.5.8 at least 24). Every control is at least 48 px wide and can be tapped anywhere in
@@ -183,6 +187,7 @@ html.sscene .std .line,html.sscene .std .foot{filter:drop-shadow(1rem 0 0 #000) 
 <script src="sotnart.js"></script>
 <script src="sotnfont.js"></script>
 <script src="screen.js"></script>
+<script src="tour.js"></script>
 </head>
 <body>
 <section class="screen on" id="s-launch"></section>
@@ -250,12 +255,13 @@ function thumb(img, cls){ return '<span class="thumb'+(img?'':' none')+(cls?' '+
    The app calls back(), openPause(), openLauncher(), refresh() and layoutChanged() (MainActivity.menuJs). */
 function load(){ try { S = JSON.parse(App.state()); } catch(e){ S = {opts:{}}; } S.opts = S.opts || {}; }
 function cur(){ return document.querySelector('.screen.on').id; }
-function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); fitStd(); sceneFit(); setTimeout(focusFirst, 0); }
+function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); fitStd(); sceneFit(); tourCheck(); setTimeout(focusFirst, 0); }
 /* the backdrop is laid out round the launcher's column, logo and foot line, so it measures them whenever the launcher is drawn or
    shown (it builds again only if they moved); the other pages leave it where it is */
 function sceneFit(){ if (window.SScene && cur() === 's-launch') SScene.relayout(); }
 function go(id){ stack.push(id); render(); show(id); }
 window.back = function(){
+  if (tour.on) { tourStep(-1); return; }                                             /* the tour first: a step back, or out on its first */
   if (cur() === 's-states' && stArm) { stDisarm(); stMsg = ''; render(); return; }   /* BACK first clears an armed SAVE or LOAD */
   if (resetArm || fmtArm || hallArm) { disarm(); render(); return; }                  /* and an armed RESET, FORMAT or CLEAR ALL */
   if ((cur() === 's-buttons' || cur() === 's-spellkeys') && S.bindWait >= 0) { App.bindCancel(); setTimeout(refresh, 40); return; }   /* and a button waiting for its key */
@@ -283,8 +289,9 @@ function render(){
   fitStd(); screenLook(S.opts.screen || 0, document.body);
   document.querySelectorAll('.scroll>.in').forEach((e,i) => { if (sc[i]) e.scrollTop = sc[i]; });
   document.querySelectorAll('.std .body').forEach((e,i) => { if (bs[i]) e.scrollTop = bs[i]; });
-  if (fk) { const e = document.querySelector('.screen.on [data-key="'+fk+'"]'); if (e) e.focus({preventScroll:true}); }
+  if (fk && !tour.on) { const e = document.querySelector('.screen.on [data-key="'+fk+'"]'); if (e) e.focus({preventScroll:true}); }
   sceneFit();
+  tourCheck();   /* the launcher's tour: starts by itself once, and goes with the new rows while it's up */
 }
 
 /* ---------------- the standard layout (0.53) ----------------
@@ -325,8 +332,15 @@ function stdPage(id, items, o){ o = o || {};
 /* the showing page made to fit: the logo full size, then smaller; one column, then two (when two fit across); the first that needs
    no scrolling, else the last that fits across, scrolling */
 function fitStd(){
-  const s = document.querySelector('.screen.on.std'); if (!s) return;
-  const col = s.querySelector('.mcol'), body = s.querySelector('.body'); if (!col) return;
+  const s = document.querySelector('.screen.on.std'), col = s && s.querySelector('.mcol'); if (!col) return;
+  const body = s.querySelector('.body'); s.classList.remove('tight'); col.style.marginLeft = '';
+  fitCols(s, col, body);
+  /* the red arrow takes 9rem left of its button, 2 of them the columns' own padding (0.30). Where the edge is nearer than that the columns
+     move over for it; with no room for that either, the gold frame marks the focus alone */
+  const room = (body.clientWidth - col.getBoundingClientRect().width) * remW() / innerWidth;
+  if (room >= 7 && room < 14) col.style.marginLeft = '7rem'; else if (room < 7) s.classList.add('tight');
+}
+function fitCols(s, col, body){
   const n = col.children.length, fixed = +col.dataset.cols || 0;
   const tries = fixed ? [[false, fixed], [true, fixed]] : [[false, 1], [true, 1], [false, 2], [true, 2]];
   let last = null;
@@ -357,7 +371,8 @@ function arm(which){ disarm(); if (which === 'reset') resetArm = true; else if (
    START / CONTINUE / LOAD STATE along the foot and SETTINGS behind a gear. */
 function renderLaunch(){
   const d = S.discs || [{},{}], boot = S.bootDisc || 0, r = S.running ? null : S.resume, any = d[0].name, it = [];
-  if (!S.storage) it.push({label:'ALLOW FILE ACCESS', js:'App.requestStorage()', key:'allow', note:'The app needs it to read your discs.'});
+  /* S.allowIn (SotN 0.32): refused twice, Android no longer asks, and a press opens its settings instead. It is the name of what to allow there */
+  if (!S.storage) it.push({label:'ALLOW FILE ACCESS', js:'App.requestStorage()', key:'allow', note: S.allowIn ? 'Opens Android\'s settings. Under Permissions, allow ' + S.allowIn + '.' : 'The app needs it to read your disc.'});
   if (S.running) it.push({label:'RESUME', js:'App.resume()', key:'resume'});
   else {
     if (r) it.push({label:'CONTINUE', js:'App.continueGame()', key:'cont', off: !(d[r.disc]||{}).ok});
@@ -406,7 +421,7 @@ function renderMods(){
       + (x.removable ? chip('DEL', false, "App.removeMod('"+jsq(x.name)+"');setTimeout(refresh,40)", false, 'del-'+x.id) : '')
       + choice([['ON', x.on, modJs(x.id,true), 'on-'+x.id], ['OFF', !x.on, modJs(x.id,false), 'off-'+x.id]]) + '</div>').join('')
     : note('None yet. Add one below, or put them in mods.txt in the SotN folder.');
-  m += '<div class="row" style="gap:3rem"><label class="fld" style="flex:.7"><input type="text" id="mod-name" placeholder="Name"></label><label class="fld"><input type="text" id="mod-code" placeholder="80012345 0001"></label>'+chip('ADD', false, 'addMod()', false, 'addmod')+'</div>';
+  m += '<div class="row" style="gap:3rem"><label class="fld" style="flex:.7"><input type="text" id="mod-name" placeholder="Name"></label><label class="fld"><input type="text" id="mod-code" placeholder="80012345 0001"></label>'+chip('ADD', false, 'addMod()', false, 'addmod', 'apart')+'</div>';
   $('s-mods').innerHTML = '<div class="top">'+chip('<', false, 'back()', false, 'mback')+'<div class="big">'+T('MODS','y')+'</div></div>' + win(m, 'scroll');
 }
 function modJs(id, on){ return "App.setMod('"+jsq(id)+"',"+on+");setTimeout(refresh,40)"; }
@@ -474,6 +489,10 @@ function renderPicture(){
     {label:'SMOOTH PICTURE', val: onoff(o.smooth), js:"flip('smooth')", key:'smooth'},
     {label:'INTEGER SCALING', val: onoff(o.integer), js:"flip('integer')", key:'integer'},
     {label:'SCREEN LOOK', val: LOOKS[o.screen || 0], js:"setInt('screen',"+((o.screen || 0) + 1) % 4+")", key:'look', note:'An old screen\'s look, on both screens: LCD GRID, CRT CURVED or CRT FLAT.'},
+    /* 0.33: only the castle map's colours; the map page gets them at once (MainActivity.setBool) */
+    {label:'MAP COLORS', val: o.mapDs ? 'DS STYLE' : 'ORIGINAL', js:"flip('mapDs')", key:'mapds', off: !o.link, note: o.mapDs
+      ? 'As in the DS Castlevanias: red save rooms, blue warp rooms.'
+      : 'As on this game\'s own map: red save rooms, orange warp rooms.'},
     {label:'EFFECTS', val: fxCount(o), js:"go('s-effects')", key:'effects', note:'Light, water, shadows and mist, drawn over the game. If the game slows down, turn some off.'},
     {label:'BACK', js:'back()', key:'pback'}]);
 }
@@ -593,8 +612,10 @@ function renderSystem(){
     {label:'BIOS', val: bios.length ? cut(bios[0], 16) : 'BUILT-IN', js:'pickBios()', key:'bios', note:'Press to add a 512 KB PlayStation BIOS file.'},
     {label:'BUILT-IN BIOS ONLY', val: onoff(o.hleBios), js:"flip('hleBios')", key:'hle'},
     {label:'MUTE SOUND', val: onoff(o.muted), js:"flip('muted')", key:'mute'},
+    !S.running ? {label:'APP TOUR', js:'tourAgain()', key:'apptour', note:'Shows what each button on the launcher does.'}
+      : mapUp() ? {label:'MAP SCREEN TOUR', js:'mapTour()', key:'maptour', note:'Goes back to the game and shows what is on the map screen.'} : null,
     {label:'LICENCES', js:"go('s-lics')", key:'lics', note:'This app is free software under the AGPL-3.0, with no warranty. The credits and every licence are here.'},
-    {label:'BACK', js:'back()', key:'syback'}], {line: [['FILES: ' + (S.folder || ''), 'g']]});
+    {label:'BACK', js:'back()', key:'syback'}].filter(Boolean), {line: [['FILES: ' + (S.folder || ''), 'g']]});
 }
 
 /* ---------------- LICENCES (0.29) ----------------
@@ -999,13 +1020,15 @@ function m3Setting(){ const r = S.room3d || {};
   return m3Due() ? 'Copying from Disc 1, about 125 MB.' : 'The rooms are copied from Disc 1 once you choose it, about 125 MB.'; }
 
 /* ---------------- controller navigation ----------------
-   The app sends navKey('up'|'down'|'left'|'right'|'ok'|'back'|'start') for controller buttons while the menu is up.
+   The app sends navKey('up'|'down'|'left'|'right'|'ok'|'back'|'start') for controller buttons while the menu is up, with a second
+   argument while a button is held down.
    On the standard-layout pages (and SAVE STATES) the d-pad goes to the nearest button that way, on to the next column at a
    column's foot; elsewhere up/down and left/right both step through the screen's items in order. */
 function navItems(){ return [...document.querySelector('.screen.on').querySelectorAll('[data-nav]:not(.off), input')].filter(e => e.offsetParent); }
-function focusFirst(){ const it = navItems(); if (!it.length || document.querySelector('.screen.on').contains(document.activeElement)) return;
+function focusFirst(){ if (tour.on) return; const it = navItems(); if (!it.length || document.querySelector('.screen.on').contains(document.activeElement)) return;
   const st = document.querySelector('.screen.on [data-first], .screen.on [data-key="resume"]'); (st || it[0]).focus({preventScroll:true}); }
-window.navKey = function(k){
+window.navKey = function(k, held){
+  if (tourKey(k, held)) return;
   const it = navItems(); if (!it.length) return;
   const a = document.activeElement; let i = it.indexOf(a);
   if (k === 'ok') { if (i >= 0) a.click(); else it[0].focus(); return; }
@@ -1038,7 +1061,81 @@ function nearest(it, a, k){
     if (along > 1) { const s = along + 2 * off; if (s < bd) { bd = s; best = e; } } });
   return best;
 }
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('nav')) document.activeElement.click(); });
+document.addEventListener('keydown', e => { if (tour.on) { if (e.key === 'Enter') { e.preventDefault(); tourKey('ok', e.repeat); } return; }
+  if (e.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('nav')) document.activeElement.click(); });
+
+/* ---------------- APP TOUR: the launcher's (0.31, Dual Playbook 14) ----------------
+   One step at a time, drawn by tour.js: a button of the launcher in a gold frame, and what it does. The steps are made at each draw from the
+   buttons the launcher has, the disc and where the map screen is, so they go along when Android gives access or the app finds the disc.
+   It starts by itself the first time the launcher shows with no game on. DONE or SKIP marks it seen (localStorage sotnmenutour), and
+   SETTINGS > SYSTEM > APP TOUR shows it again. A controller works it too: A or right is NEXT, left and B go back, B on the first step is SKIP.
+   The map screen has a tour of its own (link/index.html, its mark sotnlinktour). That page has no settings, so in the pause menu the same
+   row reads MAP SCREEN TOUR and asks it for one. */
+const TOUR_KEY = 'sotnmenutour', tour = {on: false, id: '', at: 0, list: [], asked: false, held: false};
+const tourUI = tourCard(document.body, () => tourStep(-1), () => tourStep(1));
+function tourSeen(){ try { return localStorage.getItem(TOUR_KEY) === '1'; } catch(e) { return false; } }
+/* where the map screen is: on the 'other' screen or half (SWAP SCREENS: the game is), 'beside' the game on this screen, a 'panel' over the
+   game, 'none' (set to a second screen, and there isn't one), 'off' */
+function mapPlace(){ const o = S.opts; return !o.link ? 'off' : o.layout ? 'panel' : S.spanned || S.secondScreen ? 'other' : S.linkOnPhone ? 'beside' : 'none'; }
+function mapUp(){ const p = mapPlace(); return p !== 'off' && p !== 'none' && !!ART.map; }
+/* [id, title, words, the button's data-key or null]. A button's title is its label */
+function tourSteps(){
+  const o = S.opts, d = (S.discs || [])[0] || {}, r = S.resume, l = [], has = k => !!document.querySelector('#s-launch [data-key="'+k+'"]');
+  const disc = w => l.push(['discs', d.name ? 'CHANGE DISC' : 'PICK DISC', w, 'discs']);
+  l.push(['welcome', 'WELCOME', 'This app plays your own copy of Symphony of the Night. A separate map screen shows the castle map and lets you cast spells with a tap. Here is what the buttons do.', null]);
+  if (has('allow')) l.push(['allow', 'ALLOW FILE ACCESS', 'Lets the app read your disc image. After the tour, press this button first' + (S.allowIn ? '. It opens Android\'s settings: choose Permissions there, then ' + S.allowIn + ', and allow it.'
+    : ', and choose Allow when Android asks.'), 'allow']);
+  /* the disc comes first while there's something to do about it */
+  if (!d.name) disc('Lets you choose the disc image of your own USA copy of the game: a .chd file, or a .cue file with its .bin files. START GAME lights up after that.');
+  else if (!d.ok) disc('The disc image you chose is no longer where it was. Choose it again here.');
+  if (has('cont')) l.push(['cont', 'CONTINUE', o.resume === false ? 'Takes you back to the last place the app saved. REMEMBER MY PLACE is off, so your place is no longer saved when you leave. You can turn it on in SETTINGS, under SYSTEM.'
+    : 'Takes you back to where you left off. The app saves your place when you leave the game, and every 5 minutes while you play.', 'cont']);
+  l.push(['start', 'START GAME', 'Starts the game from the title screen, where you can begin a new game or load a save from the memory card.' + (r && o.resume !== false ? ' After 2 minutes of play, CONTINUE takes you to your new place, not the old one.' : ''), 'start']);
+  l.push(['states', 'SAVE STATES', 'Opens four save slots. Each one keeps the exact moment you saved, with a picture. You can load one here, and save or load in the pause menu.' + (stUsed() ? '' : ' This button lights up once you have saved in one.'), 'states']);
+  if (has('lach')) l.push(['lach', 'ACHIEVEMENTS', 'Lists this game\'s RetroAchievements: what you have unlocked, and what is left.', 'lach']);
+  if (d.ok) disc('Lets you choose a different disc image, or find the same one again after you move the file.');
+  l.push(['settings', 'SETTINGS', 'Opens the options for the picture, the controls, the memory card and more. LINK sets where the map screen goes. APP TOUR, in SYSTEM, shows this tour again.', 'settings']);
+  const ck = ((S.combos || []).find(x => x.i < 0) || {}).key || 'L3', touch = o.touchMode === 1 || !o.touchMode && !S.controller;
+  l.push(['play', 'WHILE YOU PLAY', S.controller ? 'Android\'s Back button, or SELECT and START together, opens the pause menu. Hold ' + ck + ' and press another button to save, load, rewind, fast-forward or cast a spell. SETTINGS lists the buttons.'
+    : touch ? 'The on-screen button with three lines opens the pause menu, and so does Android\'s Back button or gesture. The pause menu has SAVE STATES, FAST FORWARD and SETTINGS.'
+    : 'Android\'s Back button or gesture opens the pause menu, which has SAVE STATES, FAST FORWARD and SETTINGS.', null]);
+  l.push(['map', 'THE MAP SCREEN', {other: 'While you play, the game is on one screen and the map is on the other. The map screen has a tour of its own, which starts the first time you stand still for a moment.',
+    beside: 'While you play, the game and the map share this screen. The map screen has a tour of its own, which starts the first time you stand still for a moment.',
+    panel: 'While you play, tap the arrow at the right edge to slide the map screen in. It has a tour of its own, which starts the first time you open it and stand still.',
+    none: 'Only one screen is in use, so the map screen is hidden. To use it here, set LINK in SETTINGS to THIS SCREEN. An arrow at the right edge then slides it in over the game.',
+    off: 'The map screen is off. To turn it on, set LINK in SETTINGS to SECOND SCREEN or THIS SCREEN.'}[mapPlace()], null]);
+  return l;
+}
+function tourStart(){ disarm(); tour.on = tour.asked = true; tour.id = ''; tour.at = 0; tourDraw(); }
+/* seen: DONE or SKIP. Else something else came up (the pause menu), and it starts again the next time the launcher shows */
+function tourEnd(seen){ tour.on = false; tour.held = true; if (seen) { try { localStorage.setItem(TOUR_KEY, '1'); } catch(e) {} } else tour.asked = false; tourUI.hide(); setTimeout(focusFirst, 0); }
+function tourStep(n){ const i = tour.at + n; if (!tour.on) return; if (i < 0 || i >= tour.list.length) { tourEnd(true); return; } tour.at = i; tour.id = tour.list[i][0]; tourDraw(); }
+/* a button held down counts once, and doesn't press the launcher when the tour ends under it */
+function tourKey(k, held){
+  if (!tour.on) { if (held && tour.held) return true; tour.held = false; return false; }
+  if (!held) { if (k === 'ok' || k === 'right') tourStep(1); else if (k === 'back' || k === 'left' && tour.at) tourStep(-1); }
+  return true;
+}
+function tourAgain(){ stack = ['s-launch']; refresh(); show('s-launch'); tourStart(); }
+function mapTour(){ try { localStorage.setItem('sotnlinktour', 'again'); } catch(e) {} App.resume(); }
+/* after each draw and each change of screen. App.menuUp: with SHOW LAUNCHER AT START off this page is ready before anyone sees it */
+function tourCheck(){
+  if (tour.on) { if (cur() !== 's-launch' || S.running) tourEnd(false); else tourDraw(); return; }
+  if (!tour.asked && S.version && !S.running && cur() === 's-launch' && !tourSeen() && App.menuUp()) tourStart();
+}
+function tourDraw(){
+  tour.list = tourSteps();
+  const k = tour.list.findIndex(s => s[0] === tour.id); tour.at = k >= 0 ? k : Math.min(tour.at, tour.list.length - 1);
+  const [id, title, words, part] = tour.list[tour.at], e = part && document.querySelector('#s-launch [data-key="'+part+'"]'), a = document.activeElement; tour.id = id;
+  /* the red pointer goes to the button the step is about; on any other step no button has it */
+  if (e && !e.classList.contains('off')) e.focus({preventScroll: true}); else if (a && a !== document.body) a.blur();
+  if (e) e.scrollIntoView({block: 'nearest'});
+  tourUI.show({title: title, words: words, i: tour.at, n: tour.list.length, part: e && e.getBoundingClientRect()});
+}
+/* for the tests (tests/scripts/sotn_tour_test.py) */
+window._menuTour = () => ({on: tour.on, i: tour.at, steps: tour.list.map(s => [s[0], s[1], s[2], s[3]]), card: tourUI.info(), seen: tourSeen(), focus: document.activeElement && document.activeElement.getAttribute('data-key')});
+window._menuTourGo = n => { if (n < 0) { tourEnd(false); tour.asked = true; return; } if (!tour.on) tourStart(); tour.at = Math.min(n, tour.list.length - 1); tour.id = tour.list[tour.at][0]; tourDraw(); };
+window._menuTourReset = () => { try { localStorage.removeItem(TOUR_KEY); } catch(e) {} tour.asked = false; };
 
 /* ---------------- start: draw now, and again once the font atlas has loaded ----------------
    The atlas also goes to the app once, for RetroAchievements' cards over the game (CardView draws them in these letters) */

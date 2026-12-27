@@ -2,9 +2,10 @@
 """One-button spells (0.9) on the PC: each spell's motion played in by the core, from a state (game art: local only).
 
   sotn_spell_test.py CARD.srm STATE [OUTDIR] [spells, e.g. 0,1,2]
-For each spell: load the state, face right (or left: LEFT=1), change form for Wolf Charge (R2 here, FORM_WOLF) and Wing
-Smash (R1, FORM_BAT) if needed, ask for the spell, run the motion out, and check the game took the spell's MP (its own
-table) and learned it. Also checks the refusals: a human-form spell as a bat (-3), and with no MP (-4).
+For each spell: load the state, take every spell he knows from him, face right (or left: LEFT=1), change form for Wolf Charge
+(R2 here, FORM_WOLF) and Wing Smash (R1, FORM_BAT) if needed, ask for the spell, run the motion out, and check the game took the
+spell's MP (its own table) and learned it: a spell needn't be known to be cast, and casting it teaches it (0.31). Also checks
+the refusals: a human-form spell as a bat (-3), and with no MP (-4).
 """
 import subprocess, os, sys, struct
 OUT = sys.argv[3] if len(sys.argv) > 3 else None
@@ -26,6 +27,7 @@ def session():
     c('load %s/disc/sotn.cue %s/saves/%s 0' % (W, W, CARD))
     st = STATE if STATE.startswith('/') else '%s/states/%s' % (W, STATE)
     c('loadstate %s' % st); c('run 10')
+    c('write 80097b9c 00000000'); c('write 80097982 0000000000000000')   # g_Status.spellsLearnt and .spells: he knows none
     return p, c
 
 def rd(c, a, n): return bytes.fromhex(c('read %x %d' % (a, n)))
@@ -47,7 +49,8 @@ for sid in ONLY:
     status = u32(c, 0x80072F2C)
     cost = rd(c, 0x800A8410 + sid * 0x1C + 0x0C, 1)[0]
     mp0 = s32(c, 0x80097BB0)
-    learnt0 = u32(c, 0x80097B9C)
+    known = lambda: (u32(c, 0x80097B9C) >> sid & 1, sid | 0x80 in rd(c, 0x80097982, 8))   # the game's two lists
+    known0 = known()
     c('spell %d' % sid); c('run 1')
     ans, busy = answer(c)
     frames = 1
@@ -60,10 +63,11 @@ for sid in ONLY:
     if OUT:
         from PIL import Image
         c('shot /tmp/sp.ppm'); Image.open('/tmp/sp.ppm').save('%s/spell_%d%s.png' % (OUT, sid, '_left' if LEFT else ''))
-    ok = ans == 1 and mp0 - mp1 >= cost
+    known1 = known()
+    ok = ans == 1 and mp0 - mp1 >= cost and known0 == (0, False) and known1 == (1, True)
     fails += not ok
-    print('%-19s %s  answer %d, motion %d frames, MP %d -> %d (cost %d), form %x, facing %s' % (
-        NAMES[sid], 'CAST' if ok else 'FAILED', ans, frames, mp0, mp1, cost, status & 7, 'left' if u16(c, 0x800733EC) & 1 else 'right'))
+    print('%-19s %s  answer %d, motion %d frames, MP %d -> %d (cost %d), form %x, facing %s, %s' % (
+        NAMES[sid], 'CAST' if ok else 'FAILED', ans, frames, mp0, mp1, cost, status & 7, 'left' if u16(c, 0x800733EC) & 1 else 'right', 'learned by it' if known1 == (1, True) else 'NOT learned'))
     c('quit')
 
 if not ONLY or ONLY == list(range(8)):

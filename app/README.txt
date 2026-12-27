@@ -1,4 +1,4 @@
-SYMPHONY OF THE NIGHT DUAL 0.29 - Castlevania: Symphony of the Night (PS1, USA) on two screens
+SYMPHONY OF THE NIGHT DUAL 0.33 - Castlevania: Symphony of the Night (PS1, USA) on two screens
 
   Free software under the GNU AGPL-3.0, with no warranty. Its emulator is PCSX-ReARMed (GPL-2.0, libretro/pcsx_rearmed @
   c881679). From 0.29, Settings > System > LICENCES has the credits and the licence of every part. Forked from Xenogears
@@ -16,6 +16,12 @@ WHAT IT HAS
     so far, tap again to come back. Above it: HP and MP with bars, hearts, and the rooms' percent. Outside play: the
     game's logo, dimmed.
     From 0.3 the map sits in the gilded filigree frame of the game's own status display, also read off your disc.
+  - MAP COLORS (Settings > Picture), from 0.33: DS STYLE, the default, draws the castle map in the colors of the DS
+    Castlevanias (as in Portrait of Ruin and Order of Ecclesia): plum rooms with white walls, red save rooms, blue warp
+    rooms, and dark purple for rooms you know only from the bought map. ORIGINAL goes back to this game's own colors: blue
+    rooms with grey walls, red save rooms, orange warp rooms.
+    From 0.33 the frame no longer covers any room when the map shows the whole castle. On 4:3 screens such as the Retroid
+    Pocket Duo's lower one, it cut through the highest and lowest rooms once you had seen them.
   - SWAP SCREENS (Settings) puts the game on the second display and the map on this one. From 0.3 it works with a
     real second display (the Retroid Pocket Duo), not only on a spanned screen.
   - WIDESCREEN (Settings > Picture, on by default), from 0.4: play is drawn 16:9. The room goes on past the old
@@ -54,9 +60,9 @@ WHAT IT HAS
   - SPELLS, from 0.9: one button casts a spell. Hold L3 and press Up (Dark Metamorphosis), Y (Summon Spirit), Left
     (Hellfire), Down (Tetra Spirit), R2 (Wolf Charge), Right (Soul Steal), A (Wing Smash) or B (Sword Brothers); change
     them in Settings > SPELL BUTTONS. Or tap one on the map screen's SPELLS page, which lists the spells you've learned
-    with their motions and MP. The app puts the spell's motion in for you, so the game still checks everything: the
-    spell must be learned, you need the MP, the right form (a bat for Wing Smash, a wolf for Wolf Charge), and to be
-    on the ground. If it can't be cast, the game screen says why.
+    with their motions and MP. The app puts the spell's motion in for you, so the game still checks everything: you
+    need the MP, the right form (a bat for Wing Smash, a wolf for Wolf Charge), and to be on the ground. A spell you don't
+    know yet is learned as you cast it. If it can't be cast, the game screen says why.
     From 0.14 the MAP and SPELLS tabs sit at the bottom of the map screen, under the map (they were under the strip).
   - From 0.8: in play the picture fills a 16:9 screen, top to bottom, at the true shape. The game draws only 207 of
     its 240 lines (the rest is black on a PS1 too), so those are cut off and the view is as wide as the screen's
@@ -106,6 +112,18 @@ WHAT IT HAS
     later). With no disc chosen, the messages ask for your disc instead of Disc 1.
     The back button of some pages (MODS, ACHIEVEMENTS) is an arrow again: it was a kanji, as the game's font has kanji in
     place of < > * ; and a few more signs.
+  - From 0.30 the red pointer beside the selected item is whole on every page. The screen's left edge cut it off beside the
+    arrow button of MODS, ACHIEVEMENTS, the file pickers and the licences, and beside two columns of buttons on small
+    screens (where there's no room for it, the gold frame alone marks the choice). On CONTROLLER BUTTONS and SIGNED RUNS it
+    lay over the next button, and on MODS over the code's field.
+  - APP TOUR, from 0.31: the first time you open the app, a few cards show you round the launcher, with a gold frame round
+    the button being explained. The map screen has a tour of its own, which starts the first time you stand still for a
+    moment in the game with the map screen showing. SKIP, on the first card, ends a tour. To see one again: Settings >
+    System > APP TOUR on the launcher, and MAP SCREEN TOUR in the same place in the pause menu. The word NEAR or WHOLE on
+    the map has a dark background now, so you can read it over the rooms.
+  - From 0.32 ALLOW FILE ACCESS also works after you have refused access twice. Android no longer asks then, and the button
+    did nothing. Now it opens the app's page in Android's settings: choose Permissions there, then Files (Files and media on
+    Android 11 and 12, Storage on older versions), allow it and come back. The app then looks for your disc as usual.
 NOT YET  - Area names and the slide-out tabs (drops, relics, bosses).
   - In widescreen: the next room's back layers (its doorways show the backdrop colour), and its candles and doors
     until you walk in.

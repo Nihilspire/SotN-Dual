@@ -73,6 +73,10 @@ SM.palette = function(p){
     out.push([(v & 31) << 3, ((v >> 5) & 31) << 3, ((v >> 10) & 31) << 3, v === 0 ? 0 : 255]); }
   return out;
 };
+/* The DS Castlevanias' colours for the same entries (0.33): the map of Portrait of Ruin and Order of Ecclesia, which have the same 16. 1 is a
+   room, 14 its walls, 4 a save room, 5 a warp room, 3 a room known only from the bought map, 13 its walls. SM.build uses no others. */
+SM.DS = { 1: 0xA04080, 3: 0x400040, 4: 0xF80000, 5: 0x0000F8, 13: 0xF8F8F8, 14: 0xF8F8F8 };
+SM.dsPalette = function(pal){ return pal.map(function(c, i){ var v = SM.DS[i]; return v === undefined ? c : [v >> 16, v >> 8 & 255, v & 255, 255]; }); };
 SM.get = get;
 if (typeof module !== 'undefined') module.exports = SM;
 })(typeof window !== 'undefined' ? window : globalThis);

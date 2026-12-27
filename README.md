@@ -1,4 +1,4 @@
-# Symphony of the Night Dual 0.29 - Initial Release
+# Symphony of the Night Dual 0.33
 
 A mod to bring *Castlevania: Symphony of the Night* (PlayStation, USA) to two screens: the game on the main screen in 16:9 widescreen,
 and a companion page (the map screen) on the other. The map screen keeps the castle map open and follows you on it, shows
@@ -17,7 +17,7 @@ The goal of these projects is to take the most common complaints of a game and s
 ## What it does
 - **The castle map, always open (MAP):** drawn the way the game draws it, from your own disc, with the room you're in
   blinking. Rooms and secret passages show as you find them. Tap the map to switch between NEAR, which follows you, and
-  WHOLE, every room you've seen.
+  WHOLE, every room you've seen. It uses the colors of the DS Castlevania maps; MAP COLORS switches to this game's own.
 
 <img width="2000" height="2240" alt="01 The Castle at a Glance" src="https://github.com/user-attachments/assets/301e4984-97d6-4d50-af4a-d294241cd34f" />
 
@@ -36,7 +36,8 @@ The goal of these projects is to take the most common complaints of a game and s
 - **Tap to cast (SPELLS):** every spell you've learned, with its button motion and its MP. Tap one on the map screen and
   the motion is put in for you. A spell you can't cast right now is dimmed.
 - **A button for each spell (SPELL BUTTONS):** hold L3 and press a button to cast without looking down: L3 and right on the
-  d-pad is Soul Steal, for example. The game still takes the MP, and a spell has to be learned first.
+  d-pad is Soul Steal, for example. The game still takes the MP, and a spell you don't know yet is learned as
+  you cast it.
 
 <img width="540" height="604" alt="03 One Tap Spell Casting with Hotkeys" src="https://github.com/user-attachments/assets/dbe6416f-0701-497b-860c-628563c0db22" />
 
@@ -81,6 +82,8 @@ The goal of these projects is to take the most common complaints of a game and s
 - **Saves in and out (MEMORY CARD):** bring in a memory card from RetroArch or another emulator, or take yours out.
 - **Your own GameShark codes (MODS):** typed in, or from a `mods.txt`.
 - **Menus made from your disc:** the launcher's logo, lettering and backdrop are read from your own copy of the game.
+- **App tours (APP TOUR, MAP SCREEN TOUR):** the first time you open the app, a few cards show you round the launcher, and
+  the first time you play, round the map screen. SETTINGS > SYSTEM shows them again.
 - **RetroAchievements (softcore):** log in with your RetroAchievements.org account and earn the game's achievements as you
   play. ACHIEVEMENTS lists the whole set.
 
@@ -100,10 +103,14 @@ The goal of these projects is to take the most common complaints of a game and s
   game; while it's off, nothing.
 
 ## Install
-1. Download `Symphony.of.the.Night.Dual.0.29.apk` from the Assets of the latest release: <https://github.com/Nihilspire/SotN-Dual/releases/latest>
+1. Download `Symphony.of.the.Night.Dual.0.33.apk` from the Assets of the latest release: <https://github.com/Nihilspire/SotN-Dual/releases/latest>
 2. Open it on the device. The first time, Android asks you to allow installs from the app you opened it with (your
    browser or file manager).
-3. Start **SotN Dual** and choose **ALLOW FILE ACCESS**, so the app can read your disc. It then looks for the disc itself:
+3. Start **SotN Dual**. Android first asks for access to your files: choose **Allow**, so the app can read your disc. A short
+   tour of the launcher comes up next: go through it, or choose **SKIP**. (If you refused access, choose **ALLOW FILE ACCESS**
+   after the tour. Refuse twice and Android no longer asks. The button then opens the app's page in Android's settings: choose
+   **Permissions**, then **Files** (**Files and media** on Android 11 and 12, **Storage** on older versions), allow it and come
+   back.) The app looks for the disc itself:
    in a `SotN` folder, the device's storage and the SD card, for a file with "Symphony of the Night", "SotN" or
    "SLUS-00067" in its name. If it doesn't find it, choose **PICK DISC** and pick the file.
 4. Choose **START GAME**.
@@ -140,7 +147,7 @@ SETTINGS > LINK. SECOND SCREEN is the default. On a device with one screen, set 
 | L3 + R1 | Fast forward on / off |
 | Back, the pad's home button, or Select + Start | Pause menu (first closes the map screen if it's open over the game) |
 
-The spells, once you've learned them. If one can't be cast, the game screen says why, such as NOT ENOUGH MP.
+The spells. If one can't be cast, the game screen says why, such as NOT ENOUGH MP.
 
 | Hold L3 and press | Spell |
 |---|---|
@@ -164,9 +171,10 @@ ON-SCREEN STICK and TOUCH OPACITY). The map screen is used by touch.
 ## The map screen
 Tap a tab at the bottom to switch:
 - **MAP:** the castle map, in the gold frame of the game's own HUD. A tap switches between **NEAR** and **WHOLE**; the word
-  at the lower right says which one it is. The room you're in blinks.
+  at the lower right says which one it is. The room you're in blinks. Save rooms are red and warp rooms blue (orange with
+  MAP COLORS at ORIGINAL).
 - **SPELLS:** the spells you've learned, in the game's order, each with its motion in arrows (HOLD where a direction is held)
-  and its MP. Tap one to cast it. With none learned it says NO SPELLS YET: put one in by hand once to learn it.
+  and its MP. Tap one to cast it. With none learned it says NO SPELLS YET: cast a spell once to learn it.
 
 HP, MP, your hearts and how much of the castle you've seen are at the top. Where there's no castle to show (the title,
 picking a save, movies), the map screen shows the game's logo, dimmed. If you left an ending's card unsaved, LAST ENDING
@@ -177,7 +185,7 @@ there opens it again.
   show only where they apply.
 - **PICTURE:** WIDESCREEN (ON), WIDE ROOMS (FRAMED; OPEN), BORDERS (GILDED; BLACK), HIGH-RES 3D (OFF; from the next start,
   and it waits while WIDESCREEN or an effect is on), SMOOTH PICTURE (ON), INTEGER SCALING (OFF), SCREEN LOOK (OFF; LCD GRID,
-  CRT CURVED or CRT FLAT), EFFECTS (OFF).
+  CRT CURVED or CRT FLAT), MAP COLORS (DS STYLE; ORIGINAL), EFFECTS (OFF).
 - **EFFECTS** (in PICTURE, each OFF):
   - LIGHT AND GLOW: candles, spells and fire light up the walls near them.
   - WATER: water mirrors the room, and what is under it wavers.
@@ -191,7 +199,7 @@ there opens it again.
 - **MEMORY CARD:** FORMAT, IMPORT CARD, EXPORT CARD (see Saves).
 - **RETROACHIEVEMENTS** (OFF): softcore only. ON / OFF, LOG IN or LOG OUT, and ACHIEVEMENTS once the game's set is loaded.
 - **SYSTEM:** SHOW LAUNCHER AT START (ON), REMEMBER MY PLACE (ON), BIOS (BUILT-IN), BUILT-IN BIOS ONLY (OFF), MUTE SOUND
-  (OFF), LICENCES.
+  (OFF), APP TOUR (on the launcher) or MAP SCREEN TOUR (in the pause menu), LICENCES.
 
 ## Saves
 - **The game's own save** goes on the memory card, in the game's save rooms, as on a PlayStation. The card is
@@ -229,7 +237,7 @@ error, never your password, account name or saves.
 
 ## Source and licence
 Symphony of the Night Dual is free software under the GNU Affero General Public License, version 3 (AGPL-3.0). The source for
-this version is `Symphony.of.the.Night.Dual.0.29.source.zip`, beside the APK. In it are the licence (`LICENSE`), the credits
+this version is `Symphony.of.the.Night.Dual.0.33.source.zip`, beside the APK. In it are the licence (`LICENSE`), the credits
 (`CREDITS.md`) and how to build the app on Linux or WSL (`BUILDING.md`). In the app, SETTINGS > SYSTEM > LICENCES shows the
 credits and the licences.
 

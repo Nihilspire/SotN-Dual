@@ -141,7 +141,7 @@ public class CrashReportTest {
         // ---- the settings: CrashCollect's list only
         String[] want = { "showAtStart", "touchMode", "stickMode", "stickDpad", "smooth", "integer", "hires", "hleBios", "link", "linkPanel",
                 "rails", "swapScreens", "muted", "resume", "layout", "padType", "opacity", "stickThreshold", "wide", "wideFramed", "wideGilded",
-                "rewind", "bootDisc", "raOn", "fxLight", "fxWater", "fxShadow", "fxAir", "screen" };
+                "rewind", "bootDisc", "raOn", "fxLight", "fxWater", "fxShadow", "fxAir", "screen", "mapDs" };
         check(Arrays.equals(CrashCollect.SETTINGS, want), "SETTINGS: exactly Symphony of the Night Dual's " + want.length + " names");
         Map<String, Object> prefs = new HashMap<String, Object>();
         prefs.put("disc1", "/storage/emulated/0/Games/PSX/Symphony of the Night.chd"); prefs.put("raHash0", "/storage/x 123\nabc");

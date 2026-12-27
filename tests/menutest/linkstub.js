@@ -2,6 +2,8 @@
 // served by serve.py. ?walk=1 moves Alucard one room right every 2 s, to see the map follow.
 // 0.10: window.__ram(tag) swaps in another dump (play -> ending -> credits), window.__poke(addr, value) sets a u32, castSpell is a no-op.
 (function(){
+  // 0.31: the map screen's tour counts as seen, or it would lie over every other test's page; a "tour" in the address leaves its mark alone
+  if (!/tour/.test(location.search)) localStorage.setItem('sotnlinktour', '1');
   var m = /ram=(\w+)/.exec(location.search); if (!m) return;
   var ram;
   function load(tag){
@@ -15,6 +17,7 @@
   function a(addr){ return addr & 0x1FFFFF; }
   window.XenoLink = {
     gameId: function(){ return 'SLUS00067'; }, running: function(){ return true; }, screenLook: function(){ return +(/look=(\d)/.exec(location.search) || [0, 0])[1]; },
+    mapDs: function(){ return !/mapds=0/.test(location.search); },   // 0.33: &mapds=0 is MAP COLORS: ORIGINAL
     u32: function(addr){ var o = a(addr); return (ram[o] | ram[o+1] << 8 | ram[o+2] << 16) + ram[o+3] * 16777216; },
     u16: function(addr){ var o = a(addr); return ram[o] | ram[o+1] << 8; },
     readHex: function(addr, len){ var o = a(addr), s = ''; for (var i = 0; i < len; i++) s += (ram[o+i] < 16 ? '0' : '') + ram[o+i].toString(16); return s; },

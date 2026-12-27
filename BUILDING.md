@@ -33,8 +33,8 @@ Comments that mention the Dual Playbook mean notes kept outside this repository.
 
 ## Tests
 
-These need no disc: `bash tests/<name>/run.sh` for `combos`, `crash`, `disc_file`, `disc_find`, `konami`, `save_safety`, `slot_files`
-and `touch_pad`, `bash tests/ra/jvm/jvm.sh` and `node tests/ra/rahash_test.js`.
+These need no disc: `bash tests/<name>/run.sh` for `combos`, `crash`, `disc_file`, `disc_find`, `file_access`, `konami`, `save_safety`,
+`slot_files` and `touch_pad`, `bash tests/ra/jvm/jvm.sh` and `node tests/ra/rahash_test.js`.
 
 The tests that play the game need your own disc. `bash tests/sotn_workarea.sh "folder with the .cue and .bin files"` sets up
 `~/sotn-work`, and `bash tests/sotn_build_host.sh` builds the core for the PC with `drive`, a small program that plays it by

@@ -84,7 +84,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         catch (Exception e) { android.util.Log.w("Dual", "focus frame stays on", e); }
     }
 
-    static final String VERSION = "0.29";
+    static final String VERSION = "0.33";
 
     /** Files the disc picker offers. */
     private static final String[] DISC_EXT = { ".cue", ".chd", ".pbp", ".m3u", ".iso", ".bin", ".img", ".ccd", ".ecm" };
@@ -192,6 +192,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         displays.registerDisplayListener(this, ui);
         ((android.hardware.input.InputManager) getSystemService(Context.INPUT_SERVICE)).registerInputDeviceListener(padWatch, ui);
         migrateTouchPrefs();
+        access.never = prefs.getBoolean("filesNeverAsk", false);   // SotN 0.32
 
         setupDirs();
         CrashReport.step("loading the native library");
@@ -215,7 +216,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         ui.post(raTick);
 
         ui.postDelayed(safetyTick, 30000);
-        if (!hasStorage()) requestStorage();
+        if (!hasStorage()) requestStorage(false);
         else { findDiscs(); maybeSkipLauncher(); }
         CrashReport.step("launcher ready: layout " + layoutChoice() + ", link " + prefs.getBoolean("link", true) + ", displays "
                 + displays.getDisplays().length + ", RetroAchievements " + (ra.on() ? "on" : "off"));
@@ -277,12 +278,45 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void requestStorage() {
+    /** SotN 0.32: what Android's answers mean. Refused twice it no longer asks, and only its settings are left (FileAccess). */
+    private final FileAccess access = new FileAccess();
+    /** The folders were set up with file access. Without: onResume looks whether it was given since, in Android's settings. */
+    private boolean storageIn;
+
+    /** byButton: a press in the menu, not the app's own question at the start. */
+    private void requestStorage(boolean byButton) {
+        if (!access.ask(byButton, asksAgain(), android.os.SystemClock.uptimeMillis())) return;
         requestPermissions(new String[] { Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE }, 1);
     }
+    /** Refused, but not for good: Android will ask again. */
+    private boolean asksAgain() { return shouldShowRequestPermissionRationale(Manifest.permission.READ_EXTERNAL_STORAGE); }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        CrashReport.step("storage permission: " + (hasStorage() ? "allowed" : "not allowed"));
+        final int next = access.answer(perms.length == 0, hasStorage(), asksAgain(), android.os.SystemClock.uptimeMillis());
+        prefs.edit().putBoolean("filesNeverAsk", access.never).apply();
+        CrashReport.step("storage permission: " + (hasStorage() ? "allowed" : "not allowed") + " after " + access.took + " ms" + (access.over() ? ", Android no longer asks" : ""));
+        if (next == FileAccess.GO_ON) { storageReady(); return; }
+        ui.post(new Runnable() { public void run() {       // not from in here: Android is still bringing this screen back
+            if (next == FileAccess.ASK_AGAIN) requestStorage(true); else openFileSettings();
+        }});
+    }
+
+    /** The app's own page in Android's settings, for a press when Android no longer asks. onResume goes on from there. */
+    private void openFileSettings() {
+        String row = FileAccess.row(android.os.Build.VERSION.SDK_INT);
+        menuJs("refresh()");                               // its words may not say so yet
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", getPackageName(), null)));
+            CrashReport.step("Android's settings opened for file access");
+            Toast.makeText(this, "Choose Permissions, then " + row + ", and allow it. Then come back.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            CrashReport.step("no settings page for this app", e);
+            toast("Allow " + row + " for SotN Dual in Android's settings, under Apps.");
+        }
+    }
+
+    /** After Android's answer, and on coming back with access given in its settings: the folders the app may use now, then the disc. */
+    private void storageReady() {
         setupDirs();
         Native.init(sysDir.getAbsolutePath(), saveDir.getAbsolutePath());
         bezel.setFolder(new File(baseDir, "bezels"));
@@ -295,7 +329,8 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
 
     private void setupDirs() {
         File ext = new File(Environment.getExternalStorageDirectory(), "SotN");
-        if (hasStorage() && (ext.isDirectory() || ext.mkdirs()) && ext.canWrite()) baseDir = ext;
+        storageIn = hasStorage();
+        if (storageIn && (ext.isDirectory() || ext.mkdirs()) && ext.canWrite()) baseDir = ext;
         else baseDir = getExternalFilesDir(null) != null ? getExternalFilesDir(null) : getFilesDir();
         sysDir = new File(getFilesDir(), "system");
         saveDir = new File(baseDir, "saves");
@@ -1158,6 +1193,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         gameView.onPause();
         if (running) { emu.paused = true; saveOnLeave(); }
         menuJs("sceneSleep()");
+        access.away(android.os.SystemClock.uptimeMillis());   // last: Android's question comes up after this
     }
 
     @Override protected void onResume() {
@@ -1168,6 +1204,11 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         hideSystemUi();
         if (running && !menuVisible) emu.paused = false;
         if (menuVisible) menuJs("sceneWake()");
+        if (access.never && hasStorage()) { access.never = false; prefs.edit().remove("filesNeverAsk").apply(); }   // SotN 0.32: should it be taken away again, Android asks
+        if (!storageIn && hasStorage()) {                  // file access given in Android's settings meanwhile
+            if (running) menuJs("refresh()");              // a game that is on keeps its folders until the next start
+            else { CrashReport.step("storage permission: allowed in Android's settings"); storageReady(); }
+        }
         ui.postDelayed(new Runnable() { public void run() { applyLayout(); } }, 200);
     }
 
@@ -1539,7 +1580,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 case KeyEvent.KEYCODE_BUTTON_START: k = "start"; break;
             }
             if (k == null) return super.dispatchKeyEvent(e);
-            if (e.getAction() == KeyEvent.ACTION_DOWN) menuJs("navKey('" + k + "')");
+            if (e.getAction() == KeyEvent.ACTION_DOWN) menuJs("navKey('" + k + "'" + (e.getRepeatCount() > 0 ? ",true)" : ")"));   // true: held down (the tour takes one step a press)
             return true;
         }
         int hk = hot().get(code, -1);
@@ -1924,6 +1965,8 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 JSONObject o = new JSONObject();
                 o.put("version", VERSION);
                 o.put("storage", hasStorage());
+                // SotN 0.32: Android no longer asks for it, so ALLOW FILE ACCESS opens its settings: what to allow there ("" while it asks)
+                o.put("allowIn", !hasStorage() && access.over() ? FileAccess.row(android.os.Build.VERSION.SDK_INT) : "");
                 o.put("folder", baseDir.getAbsolutePath());
                 o.put("running", running);
                 o.put("gameId", gameId);
@@ -1952,7 +1995,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 JSONObject opts = new JSONObject();
                 String[] bools = { "showAtStart:true", "stickDpad:true", "smooth:true", "integer:false",
                         "hires:false", "wide:true", "wideFramed:true", "wideGilded:true", "rewind:true", "hleBios:false", "link:true", "swapScreens:false", "muted:false", "resume:true", "maps3d:true",
-                        "fxLight:false", "fxWater:false", "fxShadow:false", "fxAir:false" };
+                        "fxLight:false", "fxWater:false", "fxShadow:false", "fxAir:false", "mapDs:true" };
                 for (String bb : bools) { String[] kv = bb.split(":"); opts.put(kv[0], prefs.getBoolean(kv[0], Boolean.parseBoolean(kv[1]))); }
                 opts.put("touchMode", prefs.getInt("touchMode", AUTO));
                 opts.put("stickMode", prefs.getInt("stickMode", AUTO));
@@ -2070,7 +2113,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
             } catch (Exception e) { return ""; }
         }
 
-        @JavascriptInterface public void requestStorage() { ui.post(new Runnable() { public void run() { MainActivity.this.requestStorage(); } }); }
+        @JavascriptInterface public void requestStorage() { ui.post(new Runnable() { public void run() { MainActivity.this.requestStorage(true); } }); }
 
         @JavascriptInterface public void setDisc(int slot, String path) {
             if (slot == 0) prefs.edit().putString("disc1", path == null ? "" : path).apply();
@@ -2137,6 +2180,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 if (key.equals("hires") || key.equals("hleBios")) applyCoreOptions();
                 if (key.equals("link") || key.equals("swapScreens") || key.equals("touch") || key.equals("wide") || key.equals("wideFramed") || key.equals("wideGilded") || key.equals("hires") || key.startsWith("fx")) applyLayout();
                 if (key.equals("rewind")) applyRewind();   // OFF frees the history
+                if (key.equals("mapDs") && link != null) link.evaluateJavascript("window.mapLookIs&&mapLookIs(" + v + ")", null);   // 0.33: the castle map's colours, at once
             }});
         }
 
@@ -2245,6 +2289,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         }
         @JavascriptInterface public double frame() { return emu.frameCount; }
         @JavascriptInterface public int screenLook() { return prefs.getInt("screen", 0); }   // 0.21
+        @JavascriptInterface public boolean mapDs() { return prefs.getBoolean("mapDs", true); }   // 0.33: the castle map in the DS games' colours, or this game's own
         @JavascriptInterface public String version() { return VERSION; }
 
         @JavascriptInterface public String readHex(int addr, int len) {

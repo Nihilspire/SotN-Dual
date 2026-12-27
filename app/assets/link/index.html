@@ -23,11 +23,12 @@ body{background:radial-gradient(ellipse at 50% 40%,#0c0c2a 0%,#04040e 70%,#000 1
 #qstats{display:flex;gap:12rem;opacity:.85}
 #qstats>span{display:flex;flex-direction:column;gap:1rem}
 #strip b,#qstats b{font-weight:normal;display:flex;gap:4rem}
-/* the map screen */
-#play{position:absolute;inset:0;display:none;flex-direction:column;padding:3rem 4rem 4rem;gap:3rem}
+/* the map screen. 0.33: 33rem of its height for all but the map window (39 until 0.32). A 4:3 screen has 240, and the whole castle inside the
+   frame needs 207 of them, or it is drawn a size smaller */
+#play{position:absolute;inset:0;display:none;flex-direction:column;padding:2rem 4rem}
 body.map #play{display:flex}
 body.map #quiet{display:none}
-#strip{flex:none;height:14rem;display:flex;align-items:center;gap:10rem;padding:0 6rem;
+#strip{flex:none;height:14rem;margin-bottom:2rem;display:flex;align-items:center;gap:10rem;padding:0 6rem;
   border:1rem solid #c8884a;outline:1rem solid #3a1c08;background:linear-gradient(#1c1008,#000)}
 #strip .sp{flex:1}
 #strip>span:not(.t):not(.sp){display:flex;flex-direction:column;gap:1rem;white-space:nowrap}
@@ -39,12 +40,12 @@ body.map #quiet{display:none}
 #mapwin.plain{border:2rem solid #c8884a}
 #map,#frame{position:absolute;inset:0;width:100%;height:100%}
 #frame{pointer-events:none}
-#hint{position:absolute;right:36rem;bottom:10rem;opacity:.7}
+#hint{position:absolute;right:34rem;bottom:9rem;padding:1rem 2rem;background:rgba(0,0,20,.8)}   /* dark behind it since 0.31: grey on blue rooms couldn't be read, and the tour points at it */
 /* 0.9: MAP and SPELLS, a tab each, under the strip; SPELLS lists the spells learned, a tap casts one (the core plays its motion) */
-#tabs{flex:none;display:flex;gap:4rem;height:12rem}
+#tabs{flex:none;margin-top:1rem;display:flex;gap:4rem;height:12rem}
 #tabs>span{flex:1;display:flex;align-items:center;justify-content:center;border:1rem solid #3a1c08;background:linear-gradient(#140c06,#000);opacity:.6}
 #tabs>span.on{border-color:#c8884a;opacity:1}
-#spells{flex:1;min-height:0;display:none;flex-direction:column;gap:2rem;padding:6rem 8rem;border:1rem solid #c8884a;outline:1rem solid #3a1c08;
+#spells{flex:1;min-height:0;margin:1rem 0 2rem;display:none;flex-direction:column;gap:2rem;padding:6rem 8rem;border:1rem solid #c8884a;outline:1rem solid #3a1c08;
   background:linear-gradient(#0c0a1c,#000010);overflow:hidden}
 body.sp #spells{display:flex}
 body.sp #mapwin{display:none}
@@ -100,6 +101,8 @@ html.panel #railBtn{display:flex;align-items:center;justify-content:center;posit
   opacity:.55;transition:right .26s ease-out,opacity .26s;border:1rem solid #c8884a;border-right:none;outline:1rem solid #3a1c08;background:linear-gradient(90deg,#1c1008,#000)}
 html.panel.open #railBtn{right:var(--pw);opacity:.85}
 #railBtn svg{width:12rem;height:12rem;display:block;flex:none}
+/* 0.31: the tour's step about the arrow, which lies outside the panel the tour is drawn in */
+html.panel.tourarrow #railBtn{opacity:1;box-shadow:0 0 0 2px #ffd23c}
 /* a bigger target than the arrow, at least 48 x 64 px; fit() reports that size in railGeom */
 #railBtn::after{content:'';position:absolute;right:-1rem;top:50%;width:max(26rem,48px);height:max(44rem,64px);transform:translateY(-50%)}
 /* the end card, once signed: a small 4:3 box at the right edge (Dual Playbook 05, "Single screen: the end card shrinks after
@@ -131,6 +134,7 @@ html.nowait #app{transition:none}
 <script src="../menu/sotnfont.js"></script>
 <script src="../menu/sotnmap.js"></script>
 <script src="../menu/screen.js"></script>
+<script src="../menu/tour.js"></script>
 </head>
 <body>
 <div id="app">
@@ -169,6 +173,7 @@ function fit(){
   }
   size(); if (compact) miniDraw();
   sigState(); if (padUp) padDraw();
+  tourDraw();
 }
 /* tell the app where the page takes taps: the panel (or the small box) and the arrow's target, as fractions of the screen */
 function railReport(){
@@ -186,6 +191,7 @@ function railOpen(on){
   if (on === railIsOpen) return;
   railIsOpen = on; document.documentElement.classList.toggle('open', on); railArrow();
   if (N && N.railDrawer) try { N.railDrawer(on); } catch(e){}
+  tourDraw();   /* it goes and comes with the panel */
 }
 function railToggle(){ if (!PANEL) return; var open = !railIsOpen;
   railOpen(open); if (open && END && END.live && END.closed) endReopen(); }   /* a card closed by mistake comes back while its ending runs (0.16) */
@@ -218,11 +224,15 @@ function quietHead(){
 }
 
 /* ---- the map ---- */
-var blue = ART.map ? ART.bytes(ART.map) : null, pal = ART.mpal ? SM.palette(ART.bytes(ART.mpal)) : null;
+var blue = ART.map ? ART.bytes(ART.map) : null, ownPal = ART.mpal ? SM.palette(ART.bytes(ART.mpal)) : null, pal = ownPal;
 var pic = document.createElement('canvas'); pic.width = pic.height = 256;   /* the map as the game draws it, turned round in the inverted castle */
 var view = localStorage.getItem('sotnview') || 'near';
-var st = { key:'', inv:false, rx:-1, ry:-1, bounds:null, on:false };
+var st = { key:'', inv:false, rx:-1, ry:-1, bounds:null, on:false, img:null };
+/* 0.33: in the DS games' colours (SM.DS), or this game's own off the disc: SETTINGS > PICTURE > MAP COLORS. The app calls it at once when the
+   setting changes, with the game paused under the menu, so the picture last built is painted again here */
+function mapLookIs(ds){ pal = ownPal && ds ? SM.dsPalette(ownPal) : ownPal; if (st.img) { paint(st.img, st.inv); draw(); } }
 function paint(img, inv){
+  st.img = img;
   var x = pic.getContext('2d'), id = x.createImageData(256, 256), d = id.data;
   for (var y = 0; y < 256; y++) for (var xx = 0; xx < 256; xx++) {
     var c = pal[SM.get(img, xx, y)], o = inv ? ((255 - y) * 256 + 255 - xx) * 4 : (y * 256 + xx) * 4;
@@ -250,11 +260,13 @@ var FR = (function(){
   return { k:32, corner:crop(65, 65, 32, 32), h:crop(81, 100, 16, 8), v:crop(65, 98, 8, 8) };
 })();
 if (!FR) $('mapwin').classList.add('plain');
+/* one of the frame's own pixels, in the screen's */
+function framePx(){ return Math.max(1, Math.round(parseFloat(document.documentElement.style.fontSize) * (devicePixelRatio || 1))); }
 function frame(){
   var c = $('frame'), x = c.getContext('2d'), W = c.width = $('map').width, H = c.height = $('map').height;
   x.clearRect(0, 0, W, H); if (!FR) return;
   x.imageSmoothingEnabled = false;
-  var s = Math.max(1, Math.round(parseFloat(document.documentElement.style.fontSize) * (devicePixelRatio || 1)));
+  var s = framePx();
   /* one piece, mirrored: fx / fy flip it about its own box at (px, py) */
   function put(img, px, py, fx, fy){ x.save(); x.translate(px + (fx ? img.width * s : 0), py + (fy ? img.height * s : 0)); x.scale(fx ? -1 : 1, fy ? -1 : 1);
     x.drawImage(img, 0, 0, img.width * s, img.height * s); x.restore(); }
@@ -272,15 +284,17 @@ function draw(){
   /* the room in picture pixels: a room is 4 pixels, its inside 3 (one wall pixel shared); the inverted castle sits one pixel left and up */
   var o = st.inv ? 0 : 1, px = st.rx * 4 + o, py = st.ry * 4 + o;
   if (view === 'whole') {
-    var bw = (b[2] - b[0] + 1) * 4 + 1, bh = (b[3] - b[1] + 1) * 4 + 1;
-    s = Math.max(1, Math.floor(Math.min(W / (bw + 8), H / (bh + 8))));
-    cx = (b[0] * 4 + bw / 2); cy = (b[1] * 4 + bh / 2);
+    /* 0.33: inside the frame, whose band takes 8 of its own pixels a side, with a map pixel free beside it (until 0.32 the outer rooms ran under it) */
+    var bw = (b[2] - b[0] + 1) * 4 + 1, bh = (b[3] - b[1] + 1) * 4 + 1, e = FR ? 16 * framePx() : 0;
+    s = Math.max(1, Math.floor(Math.min(W / (bw + 8), H / (bh + 8), (W - e) / (bw + 2), (H - e) / (bh + 2))));
+    cx = b[0] * 4 + bw / 2 - 1 + o; cy = b[1] * 4 + bh / 2 - 1 + o;
   } else {
     s = Math.max(1, Math.floor(Math.min(W / 124, H / 70)));
     cx = px + 1.5; cy = py + 1.5;
   }
   var ox = Math.round(W / 2 - cx * s), oy = Math.round(H / 2 - cy * s);
   x.drawImage(pic, ox, oy, 256 * s, 256 * s);
+  st.room = st.rx >= 0 ? [ox + px * s, oy + py * s, 3 * s] : null;   /* canvas pixels, for the tour */
   /* Alucard's room: its inside blinks white, as on the game's own map */
   if (st.rx >= 0 && (Date.now() >> 8) & 1) { x.fillStyle = '#f8f8f8'; x.fillRect(ox + px * s, oy + py * s, 3 * s, 3 * s); }
 }
@@ -358,13 +372,14 @@ function spells(){
   var h = rows.map(function(r){ var d = defs[r.id];
     return '<div class="spr' + (r.can ? '' : ' off') + '" data-id="' + r.id + '"><span class="nm">' + T(d.name.toUpperCase(), 'w') + '</span><span class="mv">'
       + moveHtml(d.move) + '</span>' + T('MP', 'c') + T(String(d.mp)) + '</div>'; }).join('');
-  $('spells').innerHTML = h || '<div id="spnone">' + T('NO SPELLS YET', 'g') + T('PUT ONE IN BY HAND ONCE TO LEARN IT', 'g') + '</div>';
+  $('spells').innerHTML = h || '<div id="spnone">' + T('NO SPELLS YET', 'g') + T('CAST A SPELL ONCE TO LEARN IT', 'g') + '</div>';
 }
 $('spells').addEventListener('click', function(e){
   var r = e.target.closest ? e.target.closest('.spr') : null;
   if (r && B && B.castSpell) B.castSpell(+r.getAttribute('data-id'));
 });
-function setTab(t){ tab = t; localStorage.setItem('sotntab', t); document.body.classList.toggle('sp', t === 'spells');
+function setTab(t){ localStorage.setItem('sotntab', t); showTab(t); }
+function showTab(t){ tab = t; document.body.classList.toggle('sp', t === 'spells');
   [].forEach.call(document.querySelectorAll('#tabs>span'), function(s){ s.classList.toggle('on', s.getAttribute('data-t') === t);
     s.innerHTML = T(s.getAttribute('data-t') === 'map' ? 'MAP' : 'SPELLS', s.getAttribute('data-t') === t ? 'y' : 'g'); });
   lastSp = ''; if (t === 'map') size(); else if (st.on) spells(); }
@@ -558,14 +573,81 @@ function endView(show){
   if (key !== endShownKey) { $('endc').innerHTML = endHtml(END.d); endShownKey = key; }
   var s = $('sigslot'); if (s && sigEl().parentNode !== s) s.appendChild(sigEl()); sigState();
 }
-/* the quiet screen: LAST ENDING (a card never saved). The signed ones are under Settings > SIGNED RUNS in the launcher (0.12; the
-   user: "rather than have it always on the dim screen") */
+/* the quiet screen: LAST ENDING (a card never saved). The signed ones are under Settings > SIGNED RUNS in the launcher, not always on
+   this screen (0.12) */
 function quietEnd(){
   var h = '';
   if (END && !END.saved) h += chip('LAST ENDING', true, 'endReopen()');
   if ($('qend').innerHTML !== h) $('qend').innerHTML = h;
 }
 function endReopen(){ if (!END) return; END.closed = false; END.open = true; END.msg = ''; endKeep(); endShownKey = ''; endView(true); }
+
+/* ---- APP TOUR: the map screen's (0.31, Dual Playbook 14) ----
+   The launcher has a tour of its own (menu/index.html); the card is the same (menu/tour.js). It starts by itself the first time the
+   map has been up for 3 seconds of calm play: the game's own clock runs, no menu, map, scene or loading of the game's is on, and he
+   stands still. DONE or SKIP marks it seen (localStorage sotnlinktour, '1'). The pause menu's SETTINGS > SYSTEM > MAP SCREEN TOUR
+   writes 'again' there, which starts it at once and slides the panel out for it. Whatever else takes this page (the end card, the
+   signing field, the quiet screen, the panel sliding away) hides it, and it comes back at the same step. The step about SPELLS shows
+   that tab without keeping it; the player's own comes back with the map. */
+var TOUR_KEY = 'sotnlinktour', tour = { on: false, up: false, at: 0, id: '', list: [], tab: 'map' }, still = { t: 0, clock: -1, at: '' };
+var tourUI = tourCard($('app'), function(){ tourStep(-1); }, function(){ tourStep(1); });
+function tourMark(v){ try { if (v) localStorage.setItem(TOUR_KEY, v); return localStorage.getItem(TOUR_KEY); } catch(e) { return '1'; } }
+/* how long he has stood still in calm play, in ms. g_GameState 2 and g_GameStep 3: in play. g_GameEngineStep 1: he can move (not at a
+   door). 0x800974A4: the game's menu or map is up. g_PauseAllowed: 0 in its scenes. g_Timer: its clock */
+function tourStill(gs, at){
+  var c = u32(0x3C998), ok = gs === 2 && u32(0x73060) === 3 && u32(0x3C9A4) === 1 && !u32(0x974A4) && u32(0x3C8B8) > 0;
+  if (!ok || c === still.clock || at !== still.at) still.t = 0; else if (!still.t) still.t = Date.now();
+  still.clock = c; still.at = at;
+}
+/* is the map screen itself showing? */
+function tourRoom(){ var c = document.body.classList; return c.contains('map') && !c.contains('end') && !padUp && !compact; }
+/* his room on the map and the ones round it */
+function tourHere(){
+  var b = st.room, r = $('map').getBoundingClientRect(), d = devicePixelRatio || 1; if (!b) return null;
+  var h = Math.max(b[2] * 2 / d, 14), x = r.left + (b[0] + b[2] / 2) / d, y = r.top + (b[1] + b[2] / 2) / d;
+  return { left: Math.max(r.left, x - h), top: Math.max(r.top, y - h), right: Math.min(r.right, x + h), bottom: Math.min(r.bottom, y + h) };
+}
+function tourPart(q){ return function(){ var e = document.querySelector(q); return e && e.getBoundingClientRect(); }; }
+/* [id, title, words, what it's about (gives its rectangle) or null, the tab it shows] */
+function tourSteps(){
+  var known = hexBytes(B.readHex(0x97982, 8)).some(function(v){ return v & 0x80 && (v & 0x7F) < 8; });
+  return [
+    ['welcome', 'THE MAP SCREEN', 'The map screen shows the castle map and your spells while you play. The game keeps running during this tour, so stand somewhere safe.', null],
+    ['strip', 'HP, MP AND HEARTS', 'The strip along the top shows your health (HP), magic (MP) and hearts. The percentage is how much of the castle you have explored.', tourPart('#strip')],
+    ['here', 'WHERE YOU ARE', 'The blinking square is where you are. New rooms and secret passages appear on the map as you find them.', tourHere],
+    ['view', 'NEAR AND WHOLE', 'Tap the map to switch views. NEAR shows the rooms around you, and WHOLE shows your whole map so far. The word in the corner tells you which view is on.', tourPart('#hint')],
+    ['tabs', 'MAP AND SPELLS', 'These two tabs switch between the map and your spells.', tourPart('#tabs')],
+    ['spells', 'SPELLS', known ? 'Tap a spell to cast it. The arrows show the directions to press if you cast it with the buttons, and the number is its MP cost. A spell you can\'t cast right now is dimmed.'
+      : 'The spells you learn are listed here, and a tap casts them. You have none yet. To learn one, buy a magic scroll from the Librarian, or cast the spell once with the buttons.', tourPart(known ? '#spells .spr' : '#spnone'), 'spells'],
+    PANEL ? ['arrow', 'THE ARROW', 'The arrow beside this panel slides it away and brings it back. LINK PANEL in the pause menu does the same.', null] : null,
+    ['end', 'THE END CARD', 'When you finish the game, THE END card appears here with your time and what you found. Sign it with your finger, press SAVE, and find it later under SIGNED RUNS in SETTINGS.', null],
+    ['again', 'SEE THIS TOUR AGAIN', 'Open the pause menu, go to SETTINGS, then SYSTEM, and press MAP SCREEN TOUR.', null]
+  ].filter(Boolean);
+}
+function tourStart(){ tour.on = true; tour.at = 0; tour.id = ''; tourDraw(); }
+function tourHide(){ if (!tour.up) return; tour.up = false; swapAt = Date.now(); tourUI.hide(); document.documentElement.classList.remove('tourarrow'); if (tab !== tour.tab) showTab(tour.tab); }
+function tourStep(n){ var i = tour.at + n; if (!tour.up) return; if (i < 0 || i >= tour.list.length) { tour.on = false; tourMark('1'); tourHide(); return; } tour.at = i; tour.id = tour.list[i][0]; tourDraw(); }
+/* the step as it is now: at each tick, a new size of the screen, and a press of its buttons */
+function tourDraw(){
+  if (!tour.on) return;
+  if (!tourRoom() || PANEL && !railIsOpen) { tourHide(); return; }
+  if (!tour.up) { tour.up = true; tour.tab = tab; }
+  tour.list = tourSteps();
+  var k = tour.list.map(function(s){ return s[0]; }).indexOf(tour.id); tour.at = k >= 0 ? k : Math.min(tour.at, tour.list.length - 1);
+  var s = tour.list[tour.at], t = s[4] || 'map'; tour.id = s[0];
+  if (tab !== t) showTab(t);
+  document.documentElement.classList.toggle('tourarrow', s[0] === 'arrow');
+  tourUI.show({ title: s[1], words: s[2], i: tour.at, n: tour.list.length, part: s[3] && s[3]() });
+}
+function tourTick(){
+  if (tourRoom() && tourMark() === 'again') { tourMark('1'); if (PANEL) railOpen(true); tourStart(); }
+  else if (tour.on) tourDraw();
+  else if (tourRoom() && (!PANEL || railIsOpen) && still.t && Date.now() - still.t >= 3000 && tourMark() !== '1') tourStart();
+}
+/* for the tests (tests/scripts/sotn_tour_test.py) */
+window._linkTour = function(){ return { on: tour.on, up: tour.up, i: tour.at, steps: tour.list.map(function(s){ return [s[0], s[1], s[2], s[4] || 'map']; }), card: tourUI.info(), seen: tourMark(), tab: tab }; };
+window._linkTourGo = function(n){ if (n < 0) { tour.on = false; tourHide(); return; } if (!tour.on) tourStart(); tour.at = Math.min(n, tour.list.length - 1); tour.id = tour.list[tour.at][0]; tourDraw(); };
+window._linkTourReset = function(){ tour.on = false; tourHide(); still.t = 0; try { localStorage.removeItem(TOUR_KEY); } catch(e) {} };
 
 /* ---- each tick: what's in RAM now ---- */
 var lastStrip = '', lastQ = '';
@@ -576,6 +658,7 @@ function tick(){
     var hc = B.readHex(SM.CASTLE_MAP, 0x800), stage = u32(SM.STAGE), inv = !!(stage & 0x20);
     var any = /[1-9a-f]/.test(inv ? hc.slice(0x800) : hc.slice(0, 0x800));
     var left = u32(SM.LEFT), top = u32(SM.TOP), px = u32(SM.PX), py = u32(SM.PY);
+    tourStill(gs, [stage, left, top, px, py].join());
     var rx = left + (px >> 8), ry = top + (py >> 8), here = rx >= 0 && rx < 64 && ry >= 0 && ry < 64 && px >= 0 && py >= 0;
     st.on = !!(blue && pal && any && here) && (gs === 2 || gs === 4);   /* in play or loading a stage; not the ending, title or menus */
     if (st.on) {
@@ -588,10 +671,12 @@ function tick(){
     }
     var q = st.on ? '' : stats();
     if (q !== lastQ) { $('qstats').innerHTML = q; lastQ = q; }
-  } else if (!inGame) { st.on = false; st.key = ''; if (lastQ) { $('qstats').innerHTML = ''; lastQ = ''; } }
+  } else still.t = 0;
+  if (!inGame) { st.on = false; st.key = ''; if (lastQ) { $('qstats').innerHTML = ''; lastQ = ''; } }
   quietEnd();
   /* paused (the menu over the game): the last picture stays */
   if (document.body.classList.contains('map') !== st.on) { document.body.classList.toggle('map', st.on); if (st.on) size(); }
+  tourTick();
 }
 /* the disc's art may arrive while this screen is up (the menu reads it the first time a disc is picked) */
 addEventListener('storage', function(e){ if (e.key === 'sotnart') location.reload(); });
@@ -599,7 +684,7 @@ setInterval(function(){ if (!ART.fblk) { try { var c = JSON.parse(localStorage.g
 addEventListener('resize', fit);
 railArrow();
 if (N && N.panelFull) try { N.panelFull(false); } catch(e){}   /* a page just loaded has no pad up */
-(function wf(){ if (window.fontReady) { fit(); try { lookIs(B && B.screenLook ? B.screenLook() : 0); } catch(e){} quietHead(); hint(); setTab(tab); tick(); setInterval(tick, 250); setInterval(draw, 128); } else setTimeout(wf, 50); })();
+(function wf(){ if (window.fontReady) { fit(); try { lookIs(B && B.screenLook ? B.screenLook() : 0); } catch(e){} try { mapLookIs(B && B.mapDs ? B.mapDs() : true); } catch(e){} quietHead(); hint(); setTab(tab); tick(); setInterval(tick, 250); setInterval(draw, 128); } else setTimeout(wf, 50); })();
 </script>
 </body>
 </html>

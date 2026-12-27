@@ -55,7 +55,7 @@ final class CrashCollect {
     static final String[] SETTINGS = { "showAtStart", "touchMode", "stickMode", "stickDpad", "smooth", "integer", "hires",
             "hleBios", "link", "linkPanel", "rails", "swapScreens", "muted", "resume", "layout", "padType", "opacity",
             "stickThreshold", "wide", "wideFramed", "wideGilded", "rewind", "bootDisc", "raOn",
-            "fxLight", "fxWater", "fxShadow", "fxAir", "screen" };   // raOn is RetroAchievements' switch: never raUser or raToken
+            "fxLight", "fxWater", "fxShadow", "fxAir", "screen", "mapDs" };   // raOn is RetroAchievements' switch: never raUser or raToken
 
     /** startActivityForResult code of the folder picker (MainActivity.onActivityResult passes it on). */
     static final int PICK_REPORT_DIR = 0x7C15;
