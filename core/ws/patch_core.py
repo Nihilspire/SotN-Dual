@@ -8,7 +8,12 @@ NEON renderer, and edits to gpulib (the wide picture shown in place of VRAM, at 
 display start is on; view changes kept in order in the threaded renderer; whole-frame VRAM copies copied in it; 2x
 enhancement waiting while it's on) and psx_gpu_if.c (the wide pass). The DMA chain hooks are in core/ws/gpu_ws.c,
 which replaces gpulib's GPUdmaChain; the module is core/ws/sotn_ws.c; libretro.c is left alone (app/jni/psxlink.c
-calls the module). Running it again changes nothing. The build scripts run it on ~/sotn-work/third_party.
+calls the module). And how the disc is read (0.35), for a card pulled out of the device while the game reads from it: a
+piece of a .chd that can't be read is an error (cdriso.c gave the game whatever its buffer held, as if it were the
+disc's), and the drive tries again for ten seconds, as a real one does, before the game hears of it (cdrom.c). So the
+place kept as the card goes out has nothing wrong in it, and goes on once the card is back.
+And the built-in BIOS's Latin letters (0.38): bios_letters.h, into psxbios.c, and into misc.c for the states.
+Running it again changes nothing. The build scripts run it on ~/sotn-work/third_party.
 """
 import shutil
 import sys
@@ -140,6 +145,7 @@ def main():
     gpulib = root / 'plugins' / 'gpulib'
     neon = root / 'plugins' / 'gpu_neon'
     shutil.copyfile(HERE / 'psx_gpu_wide.c', neon / 'psx_gpu' / 'psx_gpu_wide.c')
+    shutil.copyfile(HERE / 'bios_letters.h', root / 'libpcsxcore' / 'bios_letters.h')
 
     steps = [
         (gpulib / 'gpu.c',
@@ -207,6 +213,46 @@ def main():
          '    gpu->state.enhancement_active =\n      w <= 512',
          '    gpu->state.enhancement_active = !gpulib_sotn_wide_vram &&\n      w <= 512',
          '!gpulib_sotn_wide_vram &&'),
+        # a .chd's piece that can't be read is an error, and isn't taken for one that's there
+        (root / 'libpcsxcore' / 'cdriso.c',
+         '\t\tchd_read(chd_img->chd, hunk, chd_img->buffer +\n'
+         '\t\t\tchd_img->current_buffer * chd_img->header->hunkbytes);\n',
+         '\t\tchd_img->current_hunk[chd_img->current_buffer] = -1; // SotN Dual: until it is read\n'
+         '\t\tif (chd_read(chd_img->chd, hunk, chd_img->buffer +\n'
+         '\t\t\tchd_img->current_buffer * chd_img->header->hunkbytes) != CHDERR_NONE)\n'
+         '\t\t\treturn -1;\n',
+         'chd_img->current_hunk[chd_img->current_buffer] = -1; // SotN Dual'),
+        (root / 'libpcsxcore' / 'cdriso.c',
+         '\t\tchd_read(chd_img->chd, hunk, chd_img->buffer +\n\t\t\tbuffer * chd_img->header->hunkbytes);\n',
+         '\t\tchd_img->current_hunk[buffer] = -1; // SotN Dual: until it is read\n'
+         '\t\tif (chd_read(chd_img->chd, hunk, chd_img->buffer +\n'
+         '\t\t\tbuffer * chd_img->header->hunkbytes) != CHDERR_NONE)\n'
+         '\t\t\treturn -1;\n',
+         'chd_img->current_hunk[buffer] = -1; // SotN Dual'),
+        # the CD drive: a sector that can't be read is tried again, every 107 ms, 94 times
+        (root / 'libpcsxcore' / 'cdrom.c',
+         '\tif (!read_ok) {\n\t\tCDR_LOG_I("cdrReadInterrupt() Log: err\\n");\n',
+         '\tstatic int again; // SotN Dual: ten seconds of trying again before the game is told\n'
+         '\tif (read_ok)\n\t\tagain = 0;\n'
+         '\telse if (again < 94) {\n\t\tagain++;\n\t\tcdr.sectorsRead--;\n'
+         '\t\tCDRPLAYREAD_INT(cdReadTime * 8, 0);\n\t\treturn;\n\t}\n'
+         '\tif (!read_ok) {\n\t\tCDR_LOG_I("cdrReadInterrupt() Log: err\\n");\n',
+         'static int again;'),
+        # the built-in BIOS's letters: ours over the core's, as it starts and after a state has brought its own copy of the ROM
+        (root / 'libpcsxcore' / 'psxbios.c',
+         '#include "sjisfont.h"\n',
+         '#include "sjisfont.h"\n#include "bios_letters.h" // SotN Dual\n'
+         'void psxBiosLetters(void)\n{\n\tletters_into((unsigned char *)psxRegs.ptrs.psxR + 0x66000);\n}\n',
+         '#include "bios_letters.h"'),
+        (root / 'libpcsxcore' / 'psxbios.c',
+         '\tuncompress((Bytef *)(romc + 0x69d68), &len, font_889f, sizeof(font_889f));\n',
+         '\tuncompress((Bytef *)(romc + 0x69d68), &len, font_889f, sizeof(font_889f));\n\tpsxBiosLetters(); // SotN Dual\n',
+         'psxBiosLetters(); // SotN Dual'),
+        (root / 'libpcsxcore' / 'misc.c',
+         '\tSaveFuncs.read(f, psxRegs.ptrs.psxR, 0x00080000);\n',
+         '\tSaveFuncs.read(f, psxRegs.ptrs.psxR, 0x00080000);\n'
+         '\tif (Config.HLE) {\n\t\textern void psxBiosLetters(void);\n\t\tpsxBiosLetters(); // SotN Dual: a state from before 0.38 has the old ones\n\t}\n',
+         'psxBiosLetters(); // SotN Dual'),
         # psx_gpu: the wide pass (psx_gpu_wide.c)
         (neon / 'psx_gpu_if.c',
          'static psx_gpu_struct egpu __attribute__((aligned(256)));\n',

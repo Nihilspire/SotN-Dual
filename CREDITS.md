@@ -16,9 +16,11 @@ Public License, version 2 or later. It goes back to PCSX, PCSX-df and
 PCSX-Reloaded, with Ari64's recompiler, Exophase's and notaz's NEON renderer
 and Pete Bernert's P.E.Op.S. sound. `pcsx_rearmed-AUTHORS.txt` names everyone.
 
-This app changes it, for the wide picture and the lighting effects:
-`core/ws/patch_core.py` makes the edits when the core is built, and the files
-beside it are what is added. The built-in BIOS is as it was.
+This app changes it, for the wide picture and the lighting effects, and for a
+disc whose SD card is pulled out: `core/ws/patch_core.py` makes the edits when
+the core is built, and the files beside it are what is added. The built-in BIOS
+is as it was, except for its Latin letters, figures and signs, which are drawn
+for this app (`core/ws/bios_letters.h`).
 
 Built into the core:
 

@@ -19,17 +19,17 @@ MENU = [('Duo upper', 1920, 1080, DUO), ('Duo lower', 1280, 960, 2), ('Thor uppe
         ('beside the game', 960, 1080, DUO), ('phone across', 2400, 1080, 2.625), ('phone upright', 1080, 2400, 2.625), ('small 4-3', 640, 480, 1.5)]
 LINK = [('Duo lower', 1280, 960, 2, 0), ('Duo upper, swapped', 1920, 1080, DUO, 0), ('Thor lower', 1240, 1080, 3, 0), ('beside the game', 960, 1080, DUO, 0), ('small 4-3', 640, 480, 1.5, 0),
         ('Duo, one screen', 1920, 1080, DUO, 1), ('Thor, one screen', 1920, 1080, 3, 1), ('Pocket S, one screen', 2560, 1440, 3, 1), ('phone, one screen', 2400, 1080, 2.625, 1)]
-DISC, GONE = [{'name': 'Castlevania - Symphony of the Night (USA).cue', 'ok': ok, 'path': '/x.cue'} for ok in (True, False)]
+DISC, GONE = [{'name': 'Castlevania - Symphony of the Night (USA).cue', 'ok': ok, 'path': '/x.cue'} for ok in (True, False)]; OUT_ = {**GONE, 'card': True, 'out': True}   # the last: on an SD card that isn't in
 PLACE = {'t': 1766000000000, 'disc': 0}; SLOTS = [{'t': 1766000000000, 'img': '', 'w': 256, 'h': 240}, {'t': 0}, {'t': 0}, {'t': 0}]
 RA = {'on': True, 'game': 'Castlevania: Symphony of the Night', 'user': 'someone', 'points': 1, 'unlocked': 2, 'total': 5, 'state': 'in'}
 BASE = {'storage': True, 'discs': [DISC, {}], 'secondScreen': True, 'controller': True, 'opts': {}}
 CASES = {   # the launcher as it can be: what App.state() says, over BASE
-    'first start': {'storage': False, 'discs': [{}, {}]}, 'Android no longer asks': {'storage': False, 'allowIn': 'Files and media', 'discs': [{}, {}]}, 'no disc': {'discs': [{}, {}]}, 'disc gone': {'discs': [GONE, {}], 'resume': PLACE, 'slots': SLOTS},
+    'first start': {'storage': False, 'discs': [{}, {}]}, 'Android no longer asks': {'storage': False, 'allowIn': 'Files and media', 'discs': [{}, {}]}, 'no disc': {'discs': [{}, {}]}, 'disc gone': {'discs': [GONE, {}], 'resume': PLACE, 'slots': SLOTS}, 'its card is out': {'discs': [OUT_, {}], 'resume': PLACE, 'slots': SLOTS},
     'disc ready': {}, 'everything': {'resume': PLACE, 'slots': SLOTS, 'ra': RA}, 'place not kept': {'resume': PLACE, 'opts': {'resume': False}},
     'map over the game': {'secondScreen': False, 'opts': {'layout': 1}}, 'beside the game': {'secondScreen': False, 'linkOnPhone': True}, 'one screen': {'secondScreen': False}, 'map off': {'opts': {'link': False}},
     'touch controls': {'controller': False}, 'no touch controls': {'controller': False, 'opts': {'touchMode': 2}}}
 WRAP = """()=>{ const st = App.state; window.__s = {}; window.__calls = []; App.state = () => { const s = JSON.parse(st()), o = Object.assign(s.opts, __s.opts); s.version = '0.0'; Object.assign(s, __s); s.opts = o; return JSON.stringify(s); };
- ['start', 'continueGame', 'exitApp', 'resume', 'requestStorage', 'startFromSlot'].forEach(k => { App[k] = () => { __calls.push(k); }; }); }"""
+ ['start', 'continueGame', 'exitApp', 'resume', 'requestStorage', 'startFromSlot', 'pickFile'].forEach(k => { App[k] = () => { __calls.push(k); }; }); }"""
 # what is wrong with the card on the screen now. part: what the step is about, a selector; ring: marked in another way
 AUDIT = """([part, room]) => { const L = document.getElementById('tour'), c = L && L.className === 'on' && L.querySelector('.tcard'); if (!c) return ['no card'];
  const R = e => e.getBoundingClientRect(), o = R(L), k = R(c), bad = [], say = (x, m) => { if (x) bad.push(m); }, px = v => Math.round(v * 10) / 10;
@@ -48,9 +48,9 @@ AUDIT = """([part, room]) => { const L = document.getElementById('tour'), c = L 
  return bad; }"""
 # ALLOW FILE ACCESS on the launcher, with no tour over it: its note, and what is wrong with the line that shows it
 NOTE = """()=>{ const e = document.querySelector('#s-launch [data-key="allow"]'), l = document.querySelector('#s-launch .line'), f = document.querySelector('#s-launch .foot'), R = x => x.getBoundingClientRect(), bad = []; e.blur(); e.focus();
- const n = e.dataset.note, rows = [...l.children].filter(d => d.querySelector('.g')), g = [...l.querySelectorAll('.g')].map(R), room = 18 * parseFloat(document.documentElement.style.fontSize);
+ const n = e.dataset.note, rows = [...l.children].filter(d => d.querySelector('.g')), g = [...l.querySelectorAll('.g')].map(R), room = parseFloat(getComputedStyle(l).minHeight);
  if (rows.reduce((a, d) => a + d.querySelectorAll('.g').length, 0) !== n.length - rows.length + 1) bad.push('letters missing'); if ([...n].some(x => x !== ' ' && !GL[x])) bad.push('a sign the font has not');
- if (rows.length > 2 || R(l).height > room + 1) bad.push(rows.length + ' lines in the room of two'); if (g.some(r => r.left < 0 || r.right > innerWidth || r.bottom > R(f).top + 1) || R(f).bottom > innerHeight + 1) bad.push('it runs off its place'); return [n, bad]; }"""
+ if (rows.length > 2 || R(l).height > room + 1) bad.push(rows.length + ' lines, or more room than is kept for them'); if (g.some(r => r.left < 0 || r.right > innerWidth || r.bottom > R(f).top + 1) || R(f).bottom > innerHeight + 1) bad.push('it runs off its place'); return [n, bad]; }"""
 LOOK = "()=>{ const i = tourUI.info(); return {pos: i.pos, zoom: document.querySelector('#tour .twd').style.zoom || '1', lines: new Set([...document.querySelectorAll('#tour .twd .t')].map(e => Math.round(e.getBoundingClientRect().top))).size}; }"
 
 class Page:
@@ -127,9 +127,9 @@ def play_menu(size, res):
         key('back'); p.wait(300); t('B on the first step is SKIP', not T()['on'] and T()['seen'] and p.ev("document.getElementById('tour').className") == ''); t('the pointer is on the launcher after it', p.ev("document.activeElement.dataset.key") == 'start', p.ev("document.activeElement.dataset.key"))
         p.ev('refresh()'); t('it stays away', not T()['on'])
         for row in ('', 'Storage', 'Files and media', 'Files'):   # the button itself: its note is whole and in its place, and a press asks the app
-            S({**no, 'allowIn': row}); n, bad = p.ev(NOTE); t('ALLOW FILE ACCESS, %s: its note' % (row or 'Android asks'), not bad and (n == 'Opens Android\'s settings. Under Permissions, allow %s.' % row if row else n == 'The app needs it to read your disc.'), (n, bad)); p.wait(40)
+            S({**no, 'allowIn': row}); n, bad = p.ev(NOTE); t('ALLOW FILE ACCESS, %s: its note' % (row or 'Android asks'), not bad and (n == 'Opens Android\'s settings. Under Permissions, allow %s.' % row if row else n == 'The app needs it to find and read your disc.'), (n, bad)); p.wait(40)
             p.tap(*p.mid('#s-launch [data-key="allow"]')); t('... and a press asks the app once', p.ev('__calls.splice(0)') == ['requestStorage'] and p.ev('cur()') == 's-launch')
-        S(no); p.ev("()=>{ go('s-discs'); }"); p.wait(40); p.tap(*p.mid('#s-discs [data-key="pick0"]')); t('PICK DISC without file access asks for it too', p.ev('__calls.splice(0)') == ['requestStorage'] and p.ev('cur()') == 's-discs'); p.ev('back()'); S({})
+        S(no); p.ev("()=>{ go('s-discs'); }"); p.wait(40); p.tap(*p.mid('#s-discs [data-key="pick0"]')); t('PICK DISC without file access opens Android\'s picker all the same', p.ev('__calls.splice(0)') == ['pickFile'] and p.ev('cur()') == 's-discs'); p.ev('back()'); S({})
         p.ev("()=>{ go('s-settings'); go('s-system'); }"); p.wait(40); e = p.ev("()=>{ const e = document.querySelector('#s-system [data-key=apptour]'); if (!e) return null; e.scrollIntoView({block: 'nearest'}); return e.getAttribute('aria-label'); }"); t('SYSTEM has APP TOUR', e == 'APP TOUR' and p.ev("!document.querySelector('#s-system [data-key=maptour]')")); p.wait(40); p.tap(*p.mid('#s-system [data-key="apptour"]')); p.wait(60)
         t('APP TOUR shows it again, on the launcher', T()['on'] and T()['i'] == 0 and p.ev('cur()') == 's-launch')
         for _ in range(len(T()['steps']) - 1): p.press('NEXT')

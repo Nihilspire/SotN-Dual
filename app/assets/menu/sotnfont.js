@@ -23,7 +23,7 @@ function fontFallback(){
   var d = x.getImageData(0, 0, 128, 128); for (var p = 3; p < d.data.length; p += 4) d.data[p] = d.data[p] > 90 ? 255 : 0;
   x.putImageData(d, 0, 0); return c.toDataURL();
 }
-/* (re)makes one coloured copy of the sheet per colour, as CSS backgrounds; called again when the disc's font arrives */
+/* (re)makes one coloured copy of the sheet per colour, as CSS backgrounds; called again when the disc's font arrives. Then the page's onFont, if it has one */
 function fontBuild(src){
   var im = new Image(); im.onload = function(){
     var base = document.createElement('canvas'); base.width = 128; base.height = 128; base.getContext('2d').drawImage(im, 0, 0);
@@ -35,7 +35,7 @@ function fontBuild(src){
       FONT[k] = c.toDataURL(); });
     var st = document.getElementById('fontcss') || document.head.appendChild(Object.assign(document.createElement('style'), {id:'fontcss'}));
     st.textContent = Object.keys(FONT).map(function(k){ return '.f' + k + ' .g{background-image:url(' + FONT[k] + ')}'; }).join('');
-    fontReady = true;
+    fontReady = true; if (window.onFont) onFont();
   };
   im.src = src;
 }

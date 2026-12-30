@@ -3,7 +3,7 @@
 
   sotn_frame_test.py OUTDIR CARD.srm STATE "steps" [framed=1]
 Steps as sotn_wide_test.py (R/L/U/D<frames>, J, r/l<frames>, W<frames>), and A<n>: attack n times. Env: WIDE (342),
-GILDED, THREAD, SEQ=1 (a picture every frame). Every frame it logs g_Tilemap scrollX, the
+GILDED (0 black, 1 the bronze line), THREAD, SEQ=1 (a picture every frame). Every frame it logs g_Tilemap scrollX, the
 camera's bounds (x, width), Alucard's place and the room (left, top). Each step ends with a shot OUTDIR/frame_<n>.png.
 Checks, each frame, in play:
   - a room 342 or more wide: scrollX stays in x + 43 .. width - 299 (the view inside the room);

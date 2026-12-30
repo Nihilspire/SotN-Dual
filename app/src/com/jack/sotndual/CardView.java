@@ -20,11 +20,12 @@ import java.util.List;
 /**
  * RetroAchievements' cards over the game picture (0.49; Dual Playbook 13): an unlock, the set loaded, offline and back.
  * One at a time for CARD_MS, at most 8 waiting, at the top of the picture (the battle HUD and the command ring are at its
- * foot). A dark see-through card with a thin gold edge, the head in the menu's cyan, the title in its gold (two lines at
- * most), the description in white (three), in the menu's own letters: the font atlas the menu page draws with (sotnfont.js,
- * with the signs it adds), which the page hands over once (setFont), 8 game pixels a letter. RA's badge, or the
+ * foot). A dark see-through card with a thin gold edge, the head in the menu's cyan, the title in its gold (three lines at
+ * most), the description in white (five), in the menu's own letters: the font atlas the menu page draws with (sotnfont.js,
+ * with the signs it adds), which the page hands over (setFont), 8 game pixels a letter. RA's badge, or the
  * game's icon, at the card's left, 32 game pixels square (RA's are 64), drawn smooth. Sizes in game pixels (the picture's
- * height / 240), so they scale with the picture; 236 of them wide at most. Over the game view and the touch pad; it takes no
+ * height / 240), so they scale with the picture; 236 of them wide, or as wide as the head needs (0.39: beside a badge only 23
+ * letters fitted, and "ACHIEVEMENT UNLOCKED: 10 POINTS" lost its points). Over the game view and the touch pad; it takes no
  * touches. Nothing shows while the menu is up (held): the cards wait for the game.
  */
 final class CardView extends View {
@@ -36,7 +37,7 @@ final class CardView extends View {
     private long cardUntil;
     private Bitmap cardImg;
     private volatile boolean held;
-    private Bitmap atlas;
+    private volatile Bitmap atlas;
     private final Paint fill = new Paint(), edge = new Paint(), glyph = new Paint(), img = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint plainText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect src = new Rect();
@@ -53,7 +54,7 @@ final class CardView extends View {
         plainText.setTypeface(Typeface.MONOSPACE);
     }
 
-    /** The menu page's font atlas (sotnfont.js FONT.w, a PNG data URL), once it has drawn it. */
+    /** The menu page's font atlas (sotnfont.js FONT.w, a PNG data URL), once it has drawn it; again when it has the disc's own letters (0.36). Any thread. */
     void setFont(String dataUrl) {
         try {
             int i = dataUrl.indexOf("base64,");
@@ -63,7 +64,6 @@ final class CardView extends View {
             if (a != null && a.getWidth() >= 128 && a.getHeight() >= 120) { atlas = a; postInvalidate(); }
         } catch (Throwable ignored) {}
     }
-    boolean hasFont() { return atlas != null; }
 
     /** Any thread. More than MAX_WAITING waiting: dropped. image: a kept picture's path (Ra.imagePath), or null. */
     void show(String head, String title, String desc, String image) {
@@ -121,9 +121,16 @@ final class CardView extends View {
         return out;
     }
 
+    /** How many letters a line of a card has: what 236 game pixels hold, or as many as the head needs where the view (wide, in game pixels) has room for them. */
+    static int letters(int head, float wide, boolean pic) {
+        int side = 10 + (pic ? 37 : 0);
+        return Math.max(8, Math.min((int) ((wide - 8 - side) / 8 + .01f), Math.max((236 - side) / 8, head)));
+    }
+
     /** Also RelicBox's letters (0.17). */
     void text(Canvas c, String s, float x, float y, float px, int color) {
-        if (atlas == null) {   // before the menu page has handed its font over: the system's, the same size and colour
+        Bitmap a = atlas;
+        if (a == null) {   // before the menu page has handed its font over: the system's, the same size and colour
             plainText.setColor(color);
             plainText.setTextSize(8 * px);
             plainText.setTextScaleX(1f);
@@ -136,7 +143,7 @@ final class CardView extends View {
             if (g == null) continue;
             src.set(g[0] * 8, g[1] * 8, g[0] * 8 + 8, g[1] * 8 + 8);
             dst.set(x + i * 8 * px, y, x + (i + 1) * 8 * px, y + 8 * px);
-            c.drawBitmap(atlas, src, dst, glyph);
+            c.drawBitmap(a, src, dst, glyph);
         }
     }
 
@@ -162,10 +169,11 @@ final class CardView extends View {
         int[] r = game.gameRect(getWidth(), getHeight());
         if (r[3] <= 0) return;
         float px = r[3] / 240f;
-        float w = Math.min(getWidth() - 8 * px, 236 * px), pad = 5 * px, step = 11 * px;
+        float pad = 5 * px, step = 11 * px;
         float is = pic != null ? 32 * px : 0, gap = pic != null ? 5 * px : 0;
-        int n = Math.max(8, (int) ((w - 2 * pad - is - gap) / (8 * px)));
-        List<String> head = wrap(k[0], n, 1), title = wrap(k[1], n, 2), desc = wrap(k[2], n, 3);
+        int n = letters(k[0].length(), getWidth() / px, pic != null);
+        float w = Math.min(getWidth() - 8 * px, Math.max(236 * px, n * 8 * px + 2 * pad + is + gap));
+        List<String> head = wrap(k[0], n, 2), title = wrap(k[1], n, 3), desc = wrap(k[2], n, 5);
         float th = (head.size() + title.size() + desc.size()) * step - 3 * px;
         float h = 2 * pad + Math.max(th, is);
         float left = r[0] + r[2] / 2f - w / 2f, top = r[1] + 6 * px;

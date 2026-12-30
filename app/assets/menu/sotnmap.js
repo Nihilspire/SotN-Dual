@@ -6,11 +6,13 @@
    inverted castle on 2026-12-16: 0 pixels of 65536 off (tests/scripts/sotn_map_test.js).
    RAM (USA): g_CastleMap 0x8006BB74 (0x800: 2 bits a room, 0x55 bits seen, 0xAA bits from the bought map; the second 0x400 is the
    inverted castle), g_CastleFlags 0x8003BDEC (0x300), g_StageId 0x800974A0 (0x20: inverted), g_Tilemap.left/top 0x800730B0/B4,
-   g_PlayerX/Y 0x800973F0/F4 (room = left + x >> 8, top + y >> 8), g_RoomCount 0x8003C760 (percent = rooms / 942 * 100). */
+   g_PlayerX/Y 0x800973F0/F4 (room = left + x >> 8, top + y >> 8), g_RoomCount 0x8003C760 (percent = rooms / 942 * 100),
+   g_canRevealMap 0x8013AED0 (0 where the room he is in is on no map: the dream, Dracula's room; in the prologue, stage 0x1F, the game has no map),
+   g_GameStep 0x80073060 (3 in play; anything else while an area loads: his place is the new one then, and the room still the old). */
 (function(G){
 'use strict';
 var SM = G.SM = {
-  CASTLE_MAP: 0x6BB74, FLAGS: 0x3BDEC, STAGE: 0x974A0, LEFT: 0x730B0, TOP: 0x730B4, PX: 0x973F0, PY: 0x973F4, ROOMS: 0x3C760
+  CASTLE_MAP: 0x6BB74, FLAGS: 0x3BDEC, STAGE: 0x974A0, LEFT: 0x730B0, TOP: 0x730B4, PX: 0x973F0, PY: 0x973F4, ROOMS: 0x3C760, ONMAP: 0x13AED0, PROLOGUE: 0x1F, STEP: 0x73060
 };
 function get(b, x, y){ var v = b[y * 128 + (x >> 1)]; return x & 1 ? v >> 4 : v & 15; }
 function put(b, x, y, c){ var i = y * 128 + (x >> 1); b[i] = x & 1 ? (b[i] & 0x0F) | (c << 4) : (b[i] & 0xF0) | c; }
@@ -57,6 +59,8 @@ SM.build = function(blue, cmap, flags, inv){
   }
   return out;
 };
+/* is this room seen, or shown by the bought map? hc: castleMap in hex */
+SM.seen = function(hc, tx, ty, inv){ return !!(parseInt(hc.substr(((tx >> 2) + ty * 16 + (inv ? 0x400 : 0)) * 2, 2), 16) & (3 << ((3 - (tx & 3)) * 2))); };
 /* the rooms seen (or shown by the bought map) in castle coordinates, for framing the whole-castle view: [x0, y0, x1, y1] or null */
 SM.bounds = function(cmap, inv){
   var b = null;

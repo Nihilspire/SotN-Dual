@@ -92,6 +92,14 @@ public class CrashReportTest {
         i = in(trail(CrashReport.FG, "START: disc 1")); i.exitReason = 2; i.exitDescription = "killed";
         r = CrashReport.build(i);
         check(r != null && r.headline.contains("stopped by a signal") && r.headline.contains("(killed)"), "signalled while on screen: Android's reason and description");
+        // a card that goes out (0.35): Android ends whoever still has a file open there, and that is no crash
+        check(!reported(CrashReport.CARD, 2) && !reported(CrashReport.CARD, 13) && !reported(CrashReport.CARD, -1), "ended while a card was going out: no report");
+        check(reported(CrashReport.CARD, 5) && reported(CrashReport.CARD, 6), "a real crash or a hang just then: still reported");
+        CrashReport.Inputs q = in(trail(CrashReport.FG, "START: disc 1", CrashReport.CARD, CrashReport.FG)); q.exitReason = 2; q.exitStatus = 9;
+        check(CrashReport.build(q) != null, "stopped on screen after the card was gone: reported");
+        q = in(trail(CrashReport.FG, "START: disc 1")); q.exitReason = 2; q.exitStatus = 2;
+        check(CrashReport.build(q) == null, "a run of 0.34 or before that Android ended for its card (SIGINT): no report");
+        q.exitStatus = 9; check(CrashReport.build(q) != null, "any other signal: reported");
         i = in(trail(CrashReport.FG, CrashReport.BG)); i.exitReason = 6; i.exitTime = 1765190000000L; i.exitTrace = "\"main\" prio=5\n";
         r = CrashReport.build(i);
         check(r != null && r.headline.contains("not responding") && r.text.contains("\"main\" prio=5"), "ANR even in the background: reported with its trace");
@@ -140,7 +148,7 @@ public class CrashReportTest {
 
         // ---- the settings: CrashCollect's list only
         String[] want = { "showAtStart", "touchMode", "stickMode", "stickDpad", "smooth", "integer", "hires", "hleBios", "link", "linkPanel",
-                "rails", "swapScreens", "muted", "resume", "layout", "padType", "opacity", "stickThreshold", "wide", "wideFramed", "wideGilded",
+                "rails", "swapScreens", "muted", "resume", "layout", "padType", "opacity", "stickThreshold", "wide", "wideFramed", "wideGilded", "borders",
                 "rewind", "bootDisc", "raOn", "fxLight", "fxWater", "fxShadow", "fxAir", "screen", "mapDs" };
         check(Arrays.equals(CrashCollect.SETTINGS, want), "SETTINGS: exactly Symphony of the Night Dual's " + want.length + " names");
         Map<String, Object> prefs = new HashMap<String, Object>();

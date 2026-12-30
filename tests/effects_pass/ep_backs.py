@@ -63,7 +63,7 @@ int t_own(int layer, uint32_t *w, int max)
   }
   return -1;
 }
-/* the same of the caverns' things, all there are of a kind: 0 the far wall, 1 the line, 2 the water, 3 the falls; 4: the nave's windows that the game cuts into parts; 5: the forest's pines. -1: none here */
+/* the same of the caverns' things and of Scylla's, all there are of a kind: 0 the far wall, 1 the line, 2 the water, 3 the falls; 4: the nave's windows that the game cuts into parts; 5: the forest's pines. -1: none here */
 int t_worked(int what, uint32_t *w, int max)
 {
   int i, n = -1; uint32_t e = 0, p; stage = r32(A_STAGE); m = 19; shake_x = r32(A_SHAKE); shake_y = r32(A_SHAKE + 4);
@@ -76,9 +76,9 @@ int t_worked(int what, uint32_t *w, int max)
     for (; stage == 0x41 && (e = next_thing(e, 0x801BCE08u)); ) for (i = 0, n = n < 0 ? 0 : n; i < 2; i++) n += pines(e, i, 2, w + n, max - n);
     return n;
   }
-  for (i = 0; i < 2; i++) if (cave[i].stage == stage) {
-    const struct cave *c = &cave[i];
-    while ((e = next_thing(e, what == 0 ? c->wall : what == 1 ? c->line : what == 2 ? c->water : c->fall))) {
+  for (i = 0; i < 3; i++) if (cave[i].stage == stage) {
+    const struct cave *c = &cave[i]; uint32_t code = what == 0 ? c->wall : what == 1 ? c->line : what == 2 ? c->water : c->fall;
+    while (code && (e = next_thing(e, code))) {
       n = n < 0 ? 0 : n;
       n += what == 0 ? wall(c, e, -CUT, 256 + CUT, w + n, max - n) : what == 1 ? line(c, e, -CUT, 256 + CUT, w + n, max - n) : what == 2 ? water(c, e, -CUT, 256 + CUT, w + n, max - n) : falls(c, e, 1, -99, 999, w + n, max - n);
     }
@@ -137,8 +137,8 @@ class List:
         return near(G - C), near(C - G), sum(G.values())
     def worked(self, before=None):
         """the caverns' things and the nave's near windows: [(what, how many the game has, how many only it has, how many are only worked out)]. before: the RAM a tick ago"""
-        o = []; G = collections.defaultdict(collections.Counter); sx = s16(self.M, 0x7308E)
-        for i, (what, slot, cmd) in enumerate((('the far wall', 0x18, 0x3C), ('the line on the water', 0x9E, 0x3F), ('the water', 0x9D, 0x62), ('the falls', 0xC0, 0x3F), ('the windows', 0x56, None), ('the pines', None, 0x3C))):
+        o = []; G = collections.defaultdict(collections.Counter); sx = s16(self.M, 0x7308E); water = 0x9B if self.M[0x974A0] == 0x1B else 0x9D
+        for i, (what, slot, cmd) in enumerate((('the far wall', 0x18, 0x3C), ('the line on the water', water + 1, 0x3F), ('the water', water, 0x62), ('the falls', 0xC0, 0x3F), ('the windows', 0x56, None), ('the pines', None, 0x3C))):
             n = L.t_worked(i, BUF, 8192)
             if n < 0: continue
             if i == 4: f = lambda w: tuple(v & 0xFFFF if j in (1, 4, 7, 10) else v for j, v in enumerate(still(w)))                  # but for the cuts' heights: those to within a row, below
@@ -160,7 +160,7 @@ class List:
                 less = sum(min(max(abs(XY(v[j])[1] - XY(w[j])[1]) for j in (1, 4, 7, 10)) for v in H[f(w)]) > 1 for w in C)
             o.append((what, len(C), more, less))
         return o
-LINES = {9: 0x181150, 0x29: 0x181094}
+LINES = {9: 0x181150, 0x29: 0x181094, 0x1B: 0x180830}
 def went(M):
     """how far the camera has gone sideways in this tick (sotn_back.c went)"""
     s = s16(M, 0x7308E) - struct.unpack_from('<i', M, 0x1375AC)[0]; return s if s == -struct.unpack_from('<i', M, 0x1375B4)[0] else 0
@@ -407,11 +407,13 @@ def updated(j):
         if look(t)['st'] != s or t.u32(STEP) != 3: break
         if at(D_[0]) != at(t): o['places the two reach a tick apart'] += 1; continue
         for f in S:
-            t.c('loadstate ' + f); P.append([])
-            for n in (1, 2, 12): t.c('run %d' % n); P[-1].append((pic(t), at(t)))
-        for n, (a, p), (b, q) in zip((1, 3, 15), *P):
+            was = pic(t); t.c('loadstate ' + f); P.append([])
+            for n in (1, 2, 12): t.c('run %d' % n); a = pic(t); P[-1].append((a, at(t), a.shape == was.shape and (a == was).all()))
+        for n, (a, p, i), (b, q, k) in zip((1, 3, 15), *P):
             if p != q: o['looks a tick apart'] += 1; continue
-            o['looks'] += 1; k = a.shape != b.shape or (a != b).any(2)
+            o['looks'] += 1
+            if n == 1 and i and k: o['looks where the picture from before the load is still there (0.37)'] += 1; continue
+            k = a.shape != b.shape or (a != b).any(2)
             if not np.any(k): continue
             if (s, r) in SOONER: o['looks with %s where the older core had put them' % SOONER[s, r]] += 1; continue
             bad.append(('another picture, %d frames after the load: %s' % (n, 'another size' if k is True else '%d pixels' % k.sum()), goal))

@@ -16,6 +16,7 @@ static uint32_t sotn_resume = 0xffffffffu;   /* where a walk the core split stop
 const uint16_t *sotn_gpu_vram(void) { return (const uint16_t *)gpu.vram; }
 uint32_t sotn_gpu_status(void) { return gpu.status; }
 int sotn_gpu_dispx(void) { return gpu.screen.src_x; }   /* the display start's x: which frame is on screen */
+int sotn_gpu_dispy(void) { return gpu.screen.src_y; }
 uint32_t sotn_gpu_ex(int i) { return gpu.ex_regs[i & 7]; }   /* 0.7: GP0 E1-E6 as last set (to put back after our own) */
 static struct dual_ws_cfg ws;            /* set by the frontend before each frame (same thread as the walker) */
 static uint32_t ws_buf[512];             /* one packet after the squash; a sprite grows from 3-4 words to 9 */
@@ -732,6 +733,8 @@ long GPUdmaChain(uint32_t *rambase, uint32_t start_addr,
   addr = ld_addr = start_addr & 0xffffff;
   if (unlikely(sotn_ws_chain) && addr != sotn_resume)                              /* sotn */
     sotn_ws_list(addr);
+  if (unlikely(sotn_sides_on) && addr != sotn_resume)                              /* sotn */
+    sotn_sides_list(addr);
   if (unlikely(ws.on || ws.track)) {                                                /* dual */
     uint32_t s = start_addr & 0x1fffff;
     ws_ui = s != (ws.root[0] & 0x1fffff) && s != (ws.root[1] & 0x1fffff);

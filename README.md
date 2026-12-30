@@ -1,4 +1,4 @@
-# Symphony of the Night Dual 0.33
+# Symphony of the Night Dual 0.39
 
 A mod to bring *Castlevania: Symphony of the Night* (PlayStation, USA) to two screens: the game on the main screen in 16:9 widescreen,
 and a companion page (the map screen) on the other. The map screen keeps the castle map open and follows you on it, shows
@@ -23,13 +23,13 @@ The goal of these projects is to take the most common complaints of a game and s
 
 - **Widescreen (WIDESCREEN):** while you play, the picture fills a 16:9 screen from edge to edge, and longer screens up
   to about 2:1. Rooms, backdrops and water carry on past both sides of the PlayStation's picture, and enemies come and go
-  out of sight. Menus, the game's own map and movies stay 4:3.
+  out of sight. The title, the game's menus, Game Over and the last scene of an ending fill the screen too. Movies stay 4:3.
 <img width="540" height="604" alt="02 From 4-3 to True 16-9" src="https://github.com/user-attachments/assets/8e718fbd-ea25-481c-8513-c720b1e9ea09" />
 
 
 - **Rooms keep their edges (WIDE ROOMS, BORDERS):** the view stops at a room's edge, and a room one screen wide gets
-  borders: GILDED, in the gold filigree of the game's own HUD, or plain BLACK. Set WIDE ROOMS to OPEN to see the next room
-  past the edge instead.
+  borders: GALLERY, the Marble Gallery's wall, made from your disc's own graphics; GILDED, a thin bronze line in the style of
+  the game's HUD; or plain BLACK. Movies get the same. Set WIDE ROOMS to OPEN to see the next room past the edge instead.
 <img width="540" height="604" alt="04 Gilded Frames for Small Rooms" src="https://github.com/user-attachments/assets/c2d0a8ef-9e14-4a31-aa7d-1ddaebad11cc" />
 
 
@@ -81,6 +81,8 @@ The goal of these projects is to take the most common complaints of a game and s
 - **Your own buttons (CONTROLLER BUTTONS):** every button, hotkey and L3 combo on a button you choose.
 - **Saves in and out (MEMORY CARD):** bring in a memory card from RetroArch or another emulator, or take yours out.
 - **Your own GameShark codes (MODS):** typed in, or from a `mods.txt`.
+- **Your disc can be on an SD card:** the app finds it there by itself, or you pick it in Android's file picker. If the card
+  comes out while you play, the game closes and your place is kept: put the card back and choose **CONTINUE**.
 - **Menus made from your disc:** the launcher's logo, lettering and backdrop are read from your own copy of the game.
 - **App tours (APP TOUR, MAP SCREEN TOUR):** the first time you open the app, a few cards show you round the launcher, and
   the first time you play, round the map screen. SETTINGS > SYSTEM shows them again.
@@ -93,8 +95,8 @@ The goal of these projects is to take the most common complaints of a game and s
   screen slides in over the game (see Screens).
 - **Your own *Symphony of the Night* (USA) disc** (SLUS-00067): a `.chd`, or a `.cue` with its two `.bin` files, not
   zipped. The app was made with the disc whose Track 1 is CRC32 `05BE47B2` and Track 2 `70EFB5C6`. It looks at the disc
-  when the game starts and refuses any other: "Choose Symphony of the Night USA (SLUS-00067)." The Japanese and European
-  discs aren't accepted currently. `.iso` and `.pbp` files play too, with limits (see Known issues).
+  when you pick it and refuses any other: "THE APP PLAYS ONLY SYMPHONY OF THE NIGHT (USA), SLUS00067." The Japanese and
+  European discs aren't accepted currently. `.iso` and `.pbp` files play too, with limits (see Known issues).
 - **No BIOS file:** one is built in. Your own can be used (SETTINGS > SYSTEM > BIOS).
 - **RetroAchievements (softcore):** SETTINGS > RETROACHIEVEMENTS, off at first. Turn it on and LOG IN with your
   RetroAchievements.org account (it needs an internet connection). Unlocks show as cards over the game. Your password is
@@ -103,16 +105,16 @@ The goal of these projects is to take the most common complaints of a game and s
   game; while it's off, nothing.
 
 ## Install
-1. Download `Symphony.of.the.Night.Dual.0.33.apk` from the Assets of the latest release: <https://github.com/Nihilspire/SotN-Dual/releases/latest>
+1. Download `Symphony.of.the.Night.Dual.0.39.apk` from the Assets of the latest release: <https://github.com/Nihilspire/SotN-Dual/releases/latest>
 2. Open it on the device. The first time, Android asks you to allow installs from the app you opened it with (your
    browser or file manager).
 3. Start **SotN Dual**. Android first asks for access to your files: choose **Allow**, so the app can read your disc. A short
    tour of the launcher comes up next: go through it, or choose **SKIP**. (If you refused access, choose **ALLOW FILE ACCESS**
    after the tour. Refuse twice and Android no longer asks. The button then opens the app's page in Android's settings: choose
    **Permissions**, then **Files** (**Files and media** on Android 11 and 12, **Storage** on older versions), allow it and come
-   back.) The app looks for the disc itself:
-   in a `SotN` folder, the device's storage and the SD card, for a file with "Symphony of the Night", "SotN" or
-   "SLUS-00067" in its name. If it doesn't find it, choose **PICK DISC** and pick the file.
+   back.) The app then looks for the disc itself,
+   on the device's storage and on every SD card, whatever the file is called. If it doesn't find it, choose **PICK DISC** and
+   pick the file in Android's file picker.
 4. Choose **START GAME**.
 
 **Updating:** install the new APK over the old one. Your saves stay.
@@ -183,9 +185,9 @@ there opens it again.
 ## Default Settings
 - **LINK** (SECOND SCREEN; THIS SCREEN or OFF), SWAP SCREENS (OFF) and LINK ON THIS SCREEN (OFF): see Screens. The last two
   show only where they apply.
-- **PICTURE:** WIDESCREEN (ON), WIDE ROOMS (FRAMED; OPEN), BORDERS (GILDED; BLACK), HIGH-RES 3D (OFF; from the next start,
-  and it waits while WIDESCREEN or an effect is on), SMOOTH PICTURE (ON), INTEGER SCALING (OFF), SCREEN LOOK (OFF; LCD GRID,
-  CRT CURVED or CRT FLAT), MAP COLORS (DS STYLE; ORIGINAL), EFFECTS (OFF).
+- **PICTURE:** WIDESCREEN (ON), WIDE ROOMS (FRAMED; OPEN), BORDERS (GALLERY; GILDED or BLACK), HIGH-RES 3D (OFF; from the
+  next start, and it waits while WIDESCREEN or an effect is on), SMOOTH PICTURE (ON), INTEGER SCALING (OFF), SCREEN LOOK (OFF;
+  LCD GRID, CRT CURVED or CRT FLAT), MAP COLORS (DS STYLE; ORIGINAL), EFFECTS (OFF).
 - **EFFECTS** (in PICTURE, each OFF):
   - LIGHT AND GLOW: candles, spells and fire light up the walls near them.
   - WATER: water mirrors the room, and what is under it wavers.
@@ -223,7 +225,7 @@ there opens it again.
 - **WIDE ROOMS at OPEN:** the next room shows without its far background, and its candles and doors come only as you walk in. Use Wide with Borders to fix this.
 - **The opening:** as the first fight ends, for about two seconds the red tint covers only the middle of the wide picture
   and the status bar shows twice.
-- **4:3:** menus, the game's own map, loading screens and movies are 4:3 even when WIDE is set to On.
+- **4:3:** movies are 4:3 even when WIDE is set to On, with a border at each side.
 - **The map screen** doesn't name the areas, and doesn't list items, relics or bosses yet.
 - **Disc files:** an `.iso` has no music and no sound in movies. A `.pbp` plays, but the app can't read anything else from
   it: no castle map, no SPELLS tab, plain menus and no RetroAchievements. Use a `.chd`, or a `.cue` with its `.bin` files.
@@ -237,7 +239,7 @@ error, never your password, account name or saves.
 
 ## Source and licence
 Symphony of the Night Dual is free software under the GNU Affero General Public License, version 3 (AGPL-3.0). The source for
-this version is `Symphony.of.the.Night.Dual.0.33.source.zip`, beside the APK. In it are the licence (`LICENSE`), the credits
+this version is `Symphony.of.the.Night.Dual.0.39.source.zip`, beside the APK. In it are the licence (`LICENSE`), the credits
 (`CREDITS.md`) and how to build the app on Linux or WSL (`BUILDING.md`). In the app, SETTINGS > SYSTEM > LICENCES shows the
 credits and the licences.
 

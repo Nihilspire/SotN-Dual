@@ -13,6 +13,10 @@ final class Native {
     // ---- start-up and core options
     /** Crash reports (0.15, Dual Playbook 15): the native signal handler (jni/crashlog.c), writing to path. Before init. */
     static native void crashInstall(String path);
+    /** Waits until Android asks for the files on a card to be closed (jni/cardsig.c, 0.35: CardWatch's thread). The first call puts the handler in place; false when it can't. */
+    static native boolean cardAsked();
+    /** It wasn't for a card: the signal does what it always does, and ends the app. */
+    static native void cardNot();
     static native void init(String systemDir, String saveDir);
     static native void setVariable(String key, String value);
 
@@ -55,9 +59,10 @@ final class Native {
     static native void setCheat(int index, boolean enabled, String code);
     static native void clearCheats();
 
-    /** 0.4: SotN's 16:9 picture: width 0 (off) or 342; popin moves the enemies' spawn and despawn edges out with it. */
+    /** 0.4: SotN's 16:9 picture: width 0 (off) or 288 to 342 columns in play; popin moves the enemies' spawn and despawn edges out with it. The title, the menus
+     *  and the game's other 4:3 pictures get sides as broad (0.37, core/ws/sotn_sides.c). */
     static native void setWide(int width, boolean popin);
-    /** The width the game is drawn at now: 0 while 4:3 (menus, map, movies, or off). */
+    /** The width play is drawn at now: 0 while it isn't play, or off. */
     static native int wideState();
     /** 0.21, the lighting effects (GameFx): the core keeps what each pixel of the picture is, and where the room's water lies. */
     static native void setFx(boolean on);
@@ -66,8 +71,12 @@ final class Native {
     /** 0.6: rooms framed as on the DS (the camera stops so the wide view ends at each room's edge; narrow rooms get
      *  borders), or open (the next rooms drawn past the edge). */
     static native void setWideFramed(boolean framed);
-    /** 0.7: framed rooms' borders in the HUD's gilded frame (drawn from the game's own art in VRAM), or plain black. */
-    static native void setWideBorders(boolean gilded);
+    /** 0.7: the borders beside a narrow room, and since 0.37 beside a film: 0 black, 1 black with the status display's bronze line round it, 2 the Marble
+     *  Gallery's wall (setBorderArt; the bronze line until that is there). */
+    static native void setWideBorders(int kind);
+    /** 0.37: a border's picture off the player's disc, from the menu page (sotnart.js, ART.border): 1 the bronze line beside a film (in play the core draws it out
+     *  of VRAM), 2 the wall. 80 x 240 dots of 15 bits, two bytes each; null: none. Any thread. */
+    static native void setBorderArt(int which, byte[] px);
     /** 0.9: cast spell 0-7 (the game's SpellIds: Dark Metamorphosis, Summon Spirit, Hellfire, Tetra Spirit, Wolf Charge,
      *  Soul Steal, Wing Smash, Sword Brothers) by playing its motion in, from the next frame. */
     static native void castSpell(int id);

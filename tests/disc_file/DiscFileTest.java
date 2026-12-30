@@ -87,6 +87,17 @@ public class DiscFileTest {
         check("a .ccd to its .img", put("Clone.ccd", "[CloneCD]\nVersion=3\n"), new File(dir, "Clone.img"));
         File lone = put("Lone.ccd", "[CloneCD]\n");
         check("a .ccd with no .img stays the .ccd", lone, lone);
+        // a whole path in a list: a disc on a card, its list on the device (0.35)
+        File far = put("card/psx/SotN (USA).chd", "sectors"), list = put("m.m3u", far.getPath() + "\r\n"), cue = put("card/psx/one.cue", "FILE \"SotN (USA).chd\" BINARY\n");
+        check("an .m3u with a whole path", list, far);
+        check("one to a .cue somewhere else, and on from there", put("n.m3u", cue.getPath() + "\n"), far);
+        check("a .cue with a whole path", put("o.cue", "FILE \"" + far.getPath() + "\" BINARY\n"), far);
+        far.renameTo(new File(dir, "card/psx/away"));
+        check("the disc of that list gone: the list, which is still there", list, list);
+        // which tracks a .cue has (0.35)
+        File two = put("set/Two.cue", "FILE \"a 1.bin\" BINARY\n  TRACK 01 MODE2/2352\nFILE \"A 2.BIN\" BINARY\n  TRACK 02 AUDIO\n"), t1 = put("set/a 1.bin", "sectors"), t2 = put("set/a 2.bin", "music"), t3 = put("set/a 3.bin", "music");
+        is("a .cue has its first track and its second, whatever the capitals, and no other file", DiscFile.lists(two, t1) && DiscFile.lists(two, t2) && !DiscFile.lists(two, t3));
+        is("a .cue that isn't there has none", !DiscFile.lists(new File(dir, "set/none.cue"), t1));
         File no = new File(dir, "nothing.cue");
         File got = DiscFile.data(no);
         boolean ok = got.equals(no); if (!ok) fails++;

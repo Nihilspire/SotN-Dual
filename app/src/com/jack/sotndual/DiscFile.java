@@ -26,7 +26,7 @@ final class DiscFile {
         if (depth > MAX_DEPTH || !f.isFile()) return f;
         String n = f.getName().toLowerCase(Locale.US);
         File to = null;
-        if (n.endsWith(".cue")) to = firstCueFile(f);
+        if (n.endsWith(".cue")) to = cueFile(f, null);
         else if (n.endsWith(".m3u") || n.endsWith(".m3u8")) to = firstListed(f);
         else if (n.endsWith(".ccd")) to = sibling(f, f.getName().substring(0, f.getName().length() - 4) + ".img");
         if (to == null) return f;
@@ -34,14 +34,20 @@ final class DiscFile {
         return end.isFile() ? end : f;
     }
 
-    /** A .cue's first FILE line: for a PlayStation disc the first track is the one with the game's data. */
-    private static File firstCueFile(File cue) {
+    /** The .cue has this file, as the first of its tracks or any other. */
+    static boolean lists(File cue, File track) { return cue.isFile() && cueFile(cue, track) != null; }
+
+    /** A .cue's first FILE line: for a PlayStation disc the first track is the one with the game's data, and every track can have a file of its own. Or the line that has this
+     *  track, without regard to capitals, as a card's own folders are. */
+    private static File cueFile(File cue, File track) {
         if (cue.length() > MAX_TEXT) return null;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(cue), "UTF-8"))) {
             String line;
             while ((line = r.readLine()) != null) {
                 Matcher m = CUE_FILE.matcher(line.replace("﻿", ""));
-                if (m.find()) return sibling(cue, m.group(1) != null ? m.group(1) : m.group(2));
+                if (!m.find()) continue;
+                File f = sibling(cue, m.group(1) != null ? m.group(1) : m.group(2));
+                if (track == null || f != null && f.getPath().equalsIgnoreCase(track.getPath())) return f;
             }
         } catch (Exception ignored) {}
         return null;
@@ -60,10 +66,12 @@ final class DiscFile {
         return null;
     }
 
-    /** A name written in a list, relative to the list. Windows-made lists use \ and may not match the name's capitals. */
+    /** A name written in a list, relative to the list, or a whole path. Windows-made lists use \ and may not match the name's capitals. */
     private static File sibling(File list, String name) {
         File dir = list.getParentFile();
         String clean = name.replace('\\', '/');
+        File whole = new File(clean);
+        if (whole.isAbsolute() && whole.isFile()) return whole;            // an .m3u with its disc on a card: the emulator goes there too (0.35)
         File direct = new File(dir, clean);
         if (direct.isFile()) return direct;
         File here = new File(dir, clean.substring(clean.lastIndexOf('/') + 1));

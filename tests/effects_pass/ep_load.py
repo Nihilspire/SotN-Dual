@@ -6,7 +6,7 @@
     - the console itself, memory, video memory and all, the same to the byte in the middle of the load and after it.
                                        Not for framed rooms (all but open and the two in 4:3) since 0.26: he stands elsewhere there than on 0.23's core. For those, ep_load.py alone.
   ep_load.py alone [setting ...]       every way out on today's core by itself (HOST=name: another): the last live picture or two, then one and the same to the black, wide, that was on the screen just
-    before, with the status bar and the sides in it.
+    before, with the status bar and the sides in it. The setting gallery is only for this: 0.37's borders out of a picture (here a made-up one), which has to stay where it is, dot by dot.
   ep_load.py CORE mid [setting ...]    the load interrupted: REWIND back over it and out again, a state saved in it and loaded (here, and in a game just started), the settings changed in it.
   ep_load.py CORE rooms [boss|card|down|up ...]   a load begun in every room, in every boss's arena with the boss there, and by the special ways (the Library Card, down and up between the castles: the
     game shows plain white then), the four wide settings in turn; or only in those named.
@@ -17,7 +17,12 @@ from ep_lib import *
 from PIL import Image, ImageDraw
 SET = {                                                                                             # framed, borders, effects, width
     'gilded': (1, 1, 0, 294), 'black': (1, 0, 0, 342), 'open': (0, 1, 0, 294), 'effects': (1, 1, 1, 294), 'plain43': (1, 1, 0, 0), 'effects43': (1, 1, 1, 256)}
+GALLERY = (1, 2, 0, 294)                                                                            # not in SET: the older cores don't have it
 FULL = 'write 80097BA0 0F270000'; STEP = 0x80073060
+ART = np.random.default_rng(37).integers(0, 2, (240, 80, 3), np.uint16)                             # a border for GALLERY: 80 columns, the first one nearest to the game's picture, each colour all or nothing
+def art(a): return a.shape[:2] == (207, 294) and ((a[:, -19:] > 128) == ART[20:227, :19]).all(2).mean() > .9        # is it there, at the right (at the left the status bar lies over it)?
+def give(d):
+    p = '/dev/shm/ld_%d.art' % os.getpid(); (ART @ np.array([31, 31 << 5, 31 << 10], np.uint16)).astype('<u2').tofile(p); d.c('borderart 2 ' + p); os.remove(p)
 def pic(d, i):
     p = '/dev/shm/ld_%d_%d.ppm' % (os.getpid(), i); d.c('shot ' + p); b = open(p, 'rb').read(); os.remove(p); a, w, h = b.split(b'\n', 1)[0].split()[:3]; w, h = int(w), int(h); return np.frombuffer(b, np.uint8, w * h * 3, len(b) - w * h * 3).reshape(h, w, 3)
 def lab(d, i):
@@ -82,10 +87,11 @@ def walk(j, near):
     elif after: P = [seen[-1]] if seen else None
     return R, P
 def alone(j):
-    s, n, w, st = j; k, x, y, b, boss, t, to = w; fr, bo, fx, wide = SET[st]; d = DR[0]; who = '%s to %s' % (name(s, k), name(to)); bad = []; m = (wide - 256) // 2; side = lambda a: float(np.concatenate((a[:, :m], a[:, -m:]), 1).mean())
+    s, n, w, st = j; k, x, y, b, boss, t, to = w; fr, bo, fx, wide = SET.get(st, GALLERY); d = DR[0]; who = '%s to %s' % (name(s, k), name(to)); bad = []; m = (wide - 256) // 2; side = lambda a: float(np.concatenate((a[:, :m], a[:, -m:]), 1).mean())
+    if bo == 2: give(d)
     for near in (0, 24, 48):
         for c in ('btn 0', 'rwhold 0', 'framed %d' % fr, 'borders %d' % bo, 'fx %d' % fx, 'wide %d 1' % wide, 'loadstate %sstage/%02x.state' % (D, s), 'run 4'): d.c(c)
-        if not send(d, s, k, x + (near if b == 0x80 else -near), y, False, bool(boss)): return st, who, ['not reached'], 0
+        if not send(d, s, k, x + (near if b == 0x80 else -near), y, False, bool(boss)): return st, who, ['not reached'], 0, False
         d.c('run 20'); play = []; L = []
         for i in range(t + 1500):
             d.c('btn %x' % (0 if L else b)); i % 6 or d.c(FULL); d.c('run 1'); g = d.u32(STEP)
@@ -97,7 +103,7 @@ def alone(j):
             if z.max() < 8: break
             L.append(z)
         if L: break
-    else: return st, who, ['he never got out'], 0
+    else: return st, who, ['he never got out'], 0, False
     k = len(L) - 1
     while k and np.array_equal(L[k - 1], L[-1]): k -= 1
     P = L[k]; back = next((q for q, z in enumerate(reversed(play + L[:k]), 1) if np.array_equal(z, P)), 0)
@@ -107,7 +113,8 @@ def alone(j):
     if P.shape[1] != wide: bad.append('it is %d wide' % P.shape[1])
     if hud(P) < .8 * hud(play[-1]): bad.append('the status bar is not all there')
     if side(play[-1]) > 2 and side(P) < .6 * side(play[-1]): bad.append('its sides are darker: %.1f, before %.1f' % (side(P), side(play[-1])))
-    return st, who, bad, len(L) - k
+    if art(play[-1]) != art(P): bad.append('the border was %sthere before' % ('' if art(play[-1]) else 'not '))
+    return st, who, bad, len(L) - k, art(P)
 def judge(bad, O, F, what, forward=1):
     """CORE's frames O and today's F of the same input: the same, but for the load, which shows one picture that was on the screen just before it"""
     if [g for g, a in O] != [g for g, a in F]: bad.append(what + ': the games run apart'); return
@@ -216,10 +223,10 @@ def share(J):
     i, n = map(int, os.environ.get('PART', '1/1').split('/')); return J[i - 1::n]
 if __name__ == '__main__':
     if sys.argv[1] == 'alone':
-        X = json.load(open(D + 'ways.json')); t0 = time.time(); sets = sys.argv[2:] or ('gilded', 'black', 'open', 'effects'); J = share([(int(s, 16), n, w, st) for st in sets for s, o in X.items() for n, w in enumerate(o)]); no = 0
+        X = json.load(open(D + 'ways.json')); t0 = time.time(); sets = sys.argv[2:] or ('gilded', 'gallery', 'black', 'open', 'effects'); J = share([(int(s, 16), n, w, st) for st in sets for s, o in X.items() for n, w in enumerate(o)]); no = 0
         with mp.get_context('fork').Pool(int(os.environ.get('JOBS', 5)), start, ([sotn_warp.B],)) as p: R = list(p.imap_unordered(alone, J, 1))
         for st in sets:
-            v = [r for r in R if r[0] == st]; q = [r for r in v if r[2]]; no += len(q); print('%-8s %d ways, one picture for %d to %d frames, %d with something wrong' % (st, len(v), min(r[3] for r in v), max(r[3] for r in v), len(q))); [print('      %s: %s' % (r[1], '; '.join(r[2]))) for r in q[:6]]
+            v = [r for r in R if r[0] == st]; q = [r for r in v if r[2]]; no += len(q); print('%-8s %d ways, one picture for %d to %d frames, %d with something wrong%s' % (st, len(v), min(r[3] for r in v), max(r[3] for r in v), len(q), ', the border in it %d times' % sum(r[4] for r in v) if st == 'gallery' else '')); [print('      %s: %s' % (r[1], '; '.join(r[2]))) for r in q[:6]]
         print('alone: %d wrong, %.0f s' % (no, time.time() - t0)); sys.exit(no > 0)
     if sys.argv[2:3] == ['rooms']:
         from ep_events import BOSS_IN

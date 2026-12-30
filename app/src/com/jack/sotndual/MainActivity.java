@@ -84,9 +84,9 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         catch (Exception e) { android.util.Log.w("Dual", "focus frame stays on", e); }
     }
 
-    static final String VERSION = "0.33";
+    static final String VERSION = "0.39";
 
-    /** Files the disc picker offers. */
+    /** Kinds of file a disc can be in: what the app's own list offers, and what the menu page may read a disc's ID from. */
     private static final String[] DISC_EXT = { ".cue", ".chd", ".pbp", ".m3u", ".iso", ".bin", ".img", ".ccd", ".ecm" };
 
     // views and screens
@@ -195,9 +195,14 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         access.never = prefs.getBoolean("filesNeverAsk", false);   // SotN 0.32
 
         setupDirs();
+        files = new FilePick(this, prefs, Environment.getExternalStorageDirectory(), pickHost);
+        files.tidy();
+        if (b != null) { picking = b.getBoolean("picking"); pickNext = b.getInt("pickNext", -1); }   // Android closed the app while its file picker was up (0.35)
         CrashReport.step("loading the native library");
         Native.crashInstall(CrashReport.nativeFile.getAbsolutePath());   // the signal handler before the core starts
         Native.init(sysDir.getAbsolutePath(), saveDir.getAbsolutePath());
+        cardWatch = new CardWatch(this, files.where, ui, cardHost);
+        cardWatch.start();
         CrashReport.step("core started; storage " + (hasStorage() ? "allowed" : "not allowed"));
         bezel.setFolder(new File(baseDir, "bezels"));
         bezel.setStyle("off");   // 0.8: no bezel option
@@ -216,8 +221,8 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         ui.post(raTick);
 
         ui.postDelayed(safetyTick, 30000);
-        if (!hasStorage()) requestStorage(false);
-        else { findDiscs(); maybeSkipLauncher(); }
+        if (storageIn) { findDiscs(false); if (!picking) maybeSkipLauncher(); }
+        else if (!picking && pickNext < 0) requestStorage(false);
         CrashReport.step("launcher ready: layout " + layoutChoice() + ", link " + prefs.getBoolean("link", true) + ", displays "
                 + displays.getDisplays().length + ", RetroAchievements " + (ra.on() ? "on" : "off"));
         if (freshRun) CrashCollect.checkLastRun(this, prefs, new File(baseDir, "reports"), VERSION, crashHost);
@@ -233,10 +238,16 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         public void crashDialogClosed() { hideSystemUi(); if (menuVisible) menu.requestFocus(); else gameView.requestFocus(); }
     };
 
-    /** Android's folder picker for the crash report (Save next to disc) answers here. */
+    /** Android's folder picker for the crash report (Save next to disc) answers here, and its file picker (0.35: PICK DISC, BIOS, IMPORT CARD). */
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (CrashCollect.onActivityResult(this, prefs, req, res, data, crashHost)) return;
+        if (files.result(req, res, data)) { picking = false; return; }
         super.onActivityResult(req, res, data);
+    }
+    @Override protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putBoolean("picking", picking);
+        b.putInt("pickNext", pickNext);
     }
 
     /** Fills its parent. */
@@ -283,7 +294,8 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     /** The folders were set up with file access. Without: onResume looks whether it was given since, in Android's settings. */
     private boolean storageIn;
 
-    /** byButton: a press in the menu, not the app's own question at the start. */
+    /** byButton: a press in the menu, not the app's own question at the start. For PICK DISC (0.35) it's false as well: that goes on to Android's file picker, whatever the
+     *  answer is, and never to the settings. */
     private void requestStorage(boolean byButton) {
         if (!access.ask(byButton, asksAgain(), android.os.SystemClock.uptimeMillis())) return;
         requestPermissions(new String[] { Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE }, 1);
@@ -295,7 +307,16 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         final int next = access.answer(perms.length == 0, hasStorage(), asksAgain(), android.os.SystemClock.uptimeMillis());
         prefs.edit().putBoolean("filesNeverAsk", access.never).apply();
         CrashReport.step("storage permission: " + (hasStorage() ? "allowed" : "not allowed") + " after " + access.took + " ms" + (access.over() ? ", Android no longer asks" : ""));
-        if (next == FileAccess.GO_ON) { storageReady(); return; }
+        if (next == FileAccess.GO_ON || pickNext >= 0) {
+            int pick = pickNext;
+            boolean find = findNext;
+            pickNext = -1; findNext = false;
+            storageReady(find, pick < 0 && !find);
+            if (pick >= 0) choose(pick, false);            // PICK DISC asked for it: now the picker, whatever the answer was (0.35)
+            else if (find && !hasStorage()) toast("Allow file access first. Your disc can't be looked for without it.");
+            return;
+        }
+        if (next == FileAccess.SETTINGS) findNext = false; // coming back from there with access given, the app looks by itself while no disc is there
         ui.post(new Runnable() { public void run() {       // not from in here: Android is still bringing this screen back
             if (next == FileAccess.ASK_AGAIN) requestStorage(true); else openFileSettings();
         }});
@@ -315,16 +336,20 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         }
     }
 
-    /** After Android's answer, and on coming back with access given in its settings: the folders the app may use now, then the disc. */
-    private void storageReady() {
+    /** FIND MY DISC was pressed without file access: the search comes after Android's answer (0.35). */
+    private boolean findNext;
+
+    /** After Android's answer, and on coming back with access given in its settings: the folders the app may use now, then the disc. find: FIND MY DISC asked for it.
+     *  skip: SHOW LAUNCHER AT START may start the game now. */
+    private void storageReady(boolean find, boolean skip) {
         setupDirs();
         Native.init(sysDir.getAbsolutePath(), saveDir.getAbsolutePath());
         bezel.setFolder(new File(baseDir, "bezels"));
         bezel.setStyle("off");   // 0.8: no bezel option
         applyLayout();
         menuJs("refresh()");
-        findDiscs();
-        maybeSkipLauncher();
+        findDiscs(find);
+        if (skip) maybeSkipLauncher();
     }
 
     private void setupDirs() {
@@ -349,41 +374,117 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     }
 
     private String discPath(int slot) { return slot == 0 ? prefs.getString("disc1", "") : ""; }
-    private boolean discOk(int slot) { String p = discPath(slot); return !p.isEmpty() && new File(p).isFile(); }
+    /** It's chosen and there. One on a card that is going out isn't, though it can still be read for a moment (0.35: CardWatch). */
+    private boolean discOk(int slot) { String p = discPath(slot); return !p.isEmpty() && !CardWatch.going(files.where, new File(p)) && new File(p).isFile(); }
 
     /**
-     * 0.32: while neither disc slot holds a file that's there (first run, or both discs moved), look for them, as the ROCKNIX build does:
-     * the app's SotN folder, the storage the user sees, and any SD card, a few folders deep (DiscFinder). In the background, and
-     * only with the storage permission; a choice made since (the user picked a disc meanwhile) is never overwritten.
+     * Looking for the disc (0.35, Koudelka Dual 0.17's way: DiscFinder): by itself while the disc chosen isn't there (first run, or it was moved), and by
+     * FIND MY DISC (asked). Through the app's own folder, the device's storage and every card, in the background, and only with file access.
+     * What it comes across goes to the menu page, which reads each file's own ID before it's chosen (findTake, index.html's findLoop); a disc the player has
+     * chosen is never overwritten. Until 0.34 a disc was found by its name alone, a few folders deep.
      */
-    private volatile boolean finding;
-    private void findDiscs() {
-        if (finding || discOk(0) || !hasStorage()) return;
-        finding = true;
-        final List<File> roots = new ArrayList<File>();
-        roots.add(baseDir);
-        roots.add(Environment.getExternalStorageDirectory());
-        File[] ext = getExternalFilesDirs(null);   // .../Android/data/<app>/files on each storage: its root is what's above Android/
-        if (ext != null) for (File f : ext) {
-            if (f == null) continue;
-            String p = f.getAbsolutePath(); int i = p.indexOf("/Android/data/");
-            if (i > 0) roots.add(new File(p.substring(0, i)));
-        }
+    private volatile DiscFinder.Search search;
+    private int searchN;
+    private void findDiscs(boolean asked) {
+        if (!hasStorage() || search != null && !search.over && !search.stop || !asked && (running || discOk(0))) return;
+        final DiscFinder.Search s = new DiscFinder.Search();
+        s.asked = asked; s.number = ++searchN;
+        for (File top : CardWatch.going(files.where)) s.leave(top);
+        search = s;
+        final File own = baseDir;
+        CrashReport.step("looking for the disc" + (asked ? " (FIND MY DISC)" : ""));
         new Thread(new Runnable() { public void run() {
-            final String found = DiscFinder.find(roots, 4, 4000, 4000);
-            ui.post(new Runnable() { public void run() {
-                finding = false;
-                if (found == null || isDestroyed()) return;
-                if (discOk(0)) return;
-                prefs.edit().putString("disc1", found).apply();
-                String where = new File(found).getParent();
-                String root = Environment.getExternalStorageDirectory().getAbsolutePath();
-                if (where != null && where.startsWith(root)) where = where.substring(root.length()).replaceFirst("^/", "");
-                toast("Found the disc"
-                        + (where == null || where.isEmpty() ? "" : " in " + where));
-                menuJs("refresh()");
-            }});
+            List<File> roots = new ArrayList<File>();
+            roots.add(own);
+            roots.addAll(FilePick.storages(MainActivity.this, files.where));
+            s.run(roots, DiscFinder.DEPTH, DiscFinder.DIRS, DiscFinder.MILLIS);
+            CrashReport.step("the search ended: " + (roots.size() - 1) + (roots.size() == 2 ? " storage, " : " storages, ") + s.dirs + " folders" + (s.stop ? ", called off" : s.cut ? ", not all of them" : ""));
         }}, "disc-finder").start();
+        discsMoved();
+    }
+    private void findStop() { DiscFinder.Search s = search; if (s != null) s.stop = s.told = true; }
+
+    // ---- an SD card or a drive that goes out or comes in while the app is open (0.35, Koudelka Dual 0.19's: CardWatch)
+    private CardWatch cardWatch;
+    /** The game was closed because the card with its disc went out: for the launcher's line, until that file is there again, another one is chosen in its place, or a game starts. */
+    private static final class Cut {
+        String path; File data;                                // the file that was chosen, and the one a list (.cue, .m3u) leads to: the list can be there without it
+        boolean kept;                                          // the player's place was
+    }
+    private volatile Cut cut;
+    private boolean cutOver(Cut c) { return discOk(0) && (!c.path.equals(discPath(0)) || !CardWatch.going(files.where, c.data) && c.data.isFile()); }
+    private final CardWatch.Host cardHost = new CardWatch.Host() {
+        public void cardGoes(boolean held) {
+            DiscFinder.Search s = search;
+            if (s != null) for (File top : CardWatch.going(files.where)) s.leave(top);
+            files.cardGoes(held);
+            if (running && (held || driveGoes())) closeForCard();
+            else discsMoved();
+        }
+        public void closeFiles() { closeDisc1(); closePick(); for (int i = 0; i < raOpen.length; i++) raClose(i); }
+        public void cardCame(File top) {
+            DiscFinder.Search s = search;
+            if (s == null || !s.also(top)) findDiscs(false);     // the disc may be on it: only while there is none
+            discsMoved();
+        }
+        public void cardGone() { discsMoved(); }
+        public boolean inFront() { return resumed; }
+    };
+    /** The launcher and the disc page show whether the disc is there; the menu's other pages wait, so that nothing typed there is lost. In play the menu isn't up, and it's read
+     *  when it comes up. */
+    private void discsMoved() { if (menuVisible) menuJs("discsWake()"); }
+    /** The disc in the drive is on a card that's going: the file that was chosen, or the one that a list leads to. */
+    private boolean driveGoes() {
+        File f = new File(discPath(0));
+        return CardWatch.going(files.where, f) || CardWatch.going(files.where, DiscFile.data(f));
+    }
+    /** The card with the disc goes out. Five seconds on, Android ends the app if that file is still open, so the game is closed as QUIT TO TITLE closes it, with the place kept, and
+     *  the launcher says why. Up to 0.34 the app was gone at once, with nothing kept but the last safety save. */
+    private void closeForCard() {
+        Cut c = new Cut();
+        c.path = discPath(0);
+        c.data = DiscFile.data(new File(c.path));
+        boolean kept = c.kept = saveOnLeave();
+        stopGame();
+        cut = c;
+        CrashReport.step("the card with the disc goes out: the game was closed" + (kept ? ", the place kept" : ""));
+        showMenu(true);
+        menuJs(kept ? "openLauncher('cont')" : "openLauncher()");   // the pointer on CONTINUE, for when the card is back
+        if (!resumed) menuJs("sceneSleep()");
+    }
+    /** The disc isn't there because its card isn't in: then the card has to go back, not another file be picked. */
+    private boolean cardOut(int slot) { String p = discPath(slot); return !p.isEmpty() && cardWatch.out(new File(p)); }
+    /** What to say of a disc that isn't there: `say`, or that its card is out. */
+    private String orCard(int slot, String say) { return cardOut(slot) ? "Your disc is on the SD card, which is out. Put the card back first." : say; }
+
+    // ---- choosing files in Android's own picker (0.35: FilePick)
+    private FilePick files;
+    /** the picker is up, or its answer hasn't come yet: an app that Android made anew meanwhile stays on the launcher */
+    private boolean picking;
+    /** what was asked for (a request code of FilePick's), while Android asks about file access; -1 nothing */
+    private int pickNext = -1;
+    private final FilePick.Host pickHost = new FilePick.Host() {
+        public File folder() { return baseDir; }
+        public String[] discs() { return new String[] { discPath(0) }; }
+        public File likely() { DiscFinder.Search s = search; return s == null ? null : s.likely; }
+        public void changed() { menuJs("refresh()"); }
+        public void small(int kind, final String name, final byte[] b) {
+            if (kind == FilePick.CARD) { ui.post(new Runnable() { public void run() { importCard(b); } }); return; }     // where FORMAT and the app's own list start one
+            toast(b == null ? "That file couldn't be read." : importBios(name, b) ? "BIOS added" : "That isn't a 512 KB PlayStation BIOS file.");
+            menuJs("refresh()");
+        }
+    };
+    /** PICK DISC, BIOS and IMPORT CARD. A disc is played from where it is, which takes file access: that's asked for first (ask), and the picker opens after the answer
+     *  either way, since a disc picked without it can still be copied in. No picker on the device: the menu's own list (pickOwn). A disc is chosen in the launcher
+     *  only; a BIOS and a card also while a game is on. */
+    private void choose(int code, boolean ask) {
+        if (running && code >= FilePick.DISC) return;
+        boolean may = hasStorage();
+        if (!may && ask && code >= FilePick.DISC) { pickNext = code; requestStorage(false); return; }
+        if (files.open(code)) { picking = true; return; }
+        if (may) menuJs("pickOwn('" + (code == FilePick.BIOS ? "bios" : code == FilePick.CARD ? "card" : "disc") + "')");
+        else if (ask && !running) { pickNext = code; requestStorage(false); }
+        else toast("Allow file access first.");
     }
 
     // Disc 1's sectors for the 3D map and Link's map builder, which read the disc themselves. A .cue or .m3u only points at the file that has them,
@@ -393,17 +494,22 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     private RandomAccessFile disc1Open;
     private synchronized File disc1Data() {
         String p = discPath(0);
+        if (CardWatch.going(files.where, new File(p))) return null;
         if (!p.equals(disc1For)) {
             closeDisc1();
             disc1For = p;
             disc1File = p.isEmpty() ? null : DiscFile.data(new File(p));
         }
-        return disc1File;
+        return CardWatch.going(files.where, disc1File) ? null : disc1File;
     }
     private synchronized void closeDisc1() {
         try { if (disc1Open != null) disc1Open.close(); } catch (Exception ignored) {}
         disc1Open = null;
+        disc1For = null;                                   // a list is followed anew: its disc may have been away with a card (0.35)
     }
+    /** The game is closed, or the app goes away: the pages read nothing now, and the next read opens the file again. A card on which nothing is open can go out without a word to the app
+     *  (0.35). On a thread of its own, since a read from a card that was pulled out can take its time. */
+    private void closeReader() { new Thread(new Runnable() { public void run() { closeDisc1(); } }, "disc-close").start(); }
     /** Base64, or "ERR:why". */
     private synchronized String readDisc1(double off, int len) {
         if (len <= 0 || len > (16 << 20)) return "ERR:bad length";
@@ -565,11 +671,11 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         boolean portrait = g.height() > g.width() * 1.15f;
         gameView.alignTop = portrait && pad.getVisibility() == View.VISIBLE;
         // Widescreen only where the game has a wide screen (not a Duo half); Link's panel slides in over it
-        // 0.4: SotN drawn 16:9 (342 columns: the game's 256 and the room past them each side, core/ws/sotn_ws.c), with enemies
-        // spawning and going away at the wide edges; 4:3 in menus, on the map and in movies.
+        // 0.4: SotN drawn 16:9 (294 columns: the game's 256 and the room past them each side, core/ws/sotn_ws.c), with enemies
+        // spawning and going away at the wide edges. The title and the menus get sides of their own, movies borders (0.37, core/ws/sotn_sides.c).
         boolean wide = prefs.getBoolean("wide", true) && g.width() >= g.height() * 1.5f;
         Native.setWideFramed(prefs.getBoolean("wideFramed", true));
-        Native.setWideBorders(prefs.getBoolean("wideGilded", true));   // 0.7: gilded or black borders   // 0.6: before the width, so the first wide frame is already framed
+        Native.setWideBorders(borders());                // 0.7; 0.6: before the width, so the first wide frame is already framed
         // 0.21: the effects need the wide renderer's map of what each pixel is; in 4:3 it draws the game's own 256 columns
         boolean fx = gameView.fx.any();
         Native.setFx(fx);
@@ -585,6 +691,9 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         pad.relayout();
         menuJs("layoutChanged()");
     }
+
+    /** BORDERS: 0 BLACK, 1 GILDED (the bronze line), 2 GALLERY (0.37, the default). Until 0.36 there were the first two, in "wideGilded": who had chosen BLACK keeps it */
+    private int borders() { return Math.max(0, Math.min(2, prefs.getInt("borders", prefs.getBoolean("wideGilded", true) ? 2 : 0))); }
 
     /** 0.8: the wide width that fills the game's area: play is 207 rows drawn (core: SOTN_ROWS), a column 5/4 of a row
      *  (256 columns are 4:3 of 240 rows), so columns = 207 x shape x 4/5; even, 256 + 2 x 16 at least, 342 at most
@@ -820,7 +929,8 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         }
         if (running) { showMenu(false); return; }
         CrashReport.step((state == null ? "NEW GAME / START" : fromSlot > 0 ? "LOAD STATE (slot " + fromSlot + ")" : "CONTINUE") + " pressed" + (discOk(boot) ? "" : " (no disc)"));
-        if (!discOk(boot)) { toast("Pick your disc first."); return; }
+        if (!discOk(boot)) { toast(orCard(boot, "Pick your disc first.")); menuJs("refresh()"); return; }   // gone since the page was drawn: it's read again (0.35)
+        findStop();
         String path = discPath(boot);
         File srm = cardFile();                             // one PS1 memory card
         applyCoreOptions();
@@ -837,6 +947,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
             return;
         }
         running = true;
+        cut = null;
         applyRewind();                                     // 0.5: a new history (the core cleared it at loadGame)
         gameId = Native.gameId();
         crashLine = null;
@@ -875,7 +986,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         File f = statePath(n);
         if (n < 1 || n > SLOTS || !f.isFile()) { menuJs("stateDone(" + n + ",false,'load')"); return; }
         int boot = 0;
-        if (!discOk(boot)) { toast("Pick your disc first."); return; }
+        if (!discOk(boot)) { toast(orCard(boot, "Pick your disc first.")); return; }
         startGame(boot, f, n);
     }
 
@@ -907,20 +1018,23 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     /**
      * The app is going to the background, back to the launcher or closing: save the memory card, and where you are
      * for CONTINUE. Runs at once (see Emu.runNow). A fresh boot played under two minutes doesn't replace an existing
-     * place to continue from, so starting the disc by mistake can't lose it.
+     * place to continue from, so starting the disc by mistake can't lose it. True when the place was kept.
      */
-    private void saveOnLeave() {
-        if (!running) return;
+    private boolean saveOnLeave() {
+        if (!running) return false;
         final boolean resume = resumeOn() && (sessionFromSave || emu.frameCount - sessionStart >= RESUME_MIN_FRAMES || !resumeState().isFile());
         final int disc = currentDisc();
+        final boolean[] kept = { false };
         emu.runNow(new Runnable() { public void run() {
             if (resume) synchronized (resumeIo) {
                 resumeIo.capture();
-                if (saveSlot(resumeState())) writeResumeMeta(disc);
+                kept[0] = saveSlot(resumeState());
+                if (kept[0]) writeResumeMeta(disc);
                 else toast("Could not save CONTINUE. Check free space.");
             }
             if (!Native.saveMemcard()) toast("Could not save the memory card. Check free space.");
         }});
+        return kept[0];
     }
 
     /** SotN.resume.json: which disc (0/1) the CONTINUE state was saved on, and (0.48) which was booted first. */
@@ -1064,6 +1178,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         cards.drop();
         relicBox.show(null);
         if (link != null) link.loadUrl(linkUrl());
+        closeReader();
     }
 
     // ---------------------------------------------------------------- GameShark codes
@@ -1181,7 +1296,10 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         if (railMode != 0 && railDrawerOpen && !menuVisible && link != null) { link.evaluateJavascript("window.railOpen&&railOpen(false)", null); return; }
         showMenu(true); menuJs("openPause()");
     }
-    @Override public void onCoreMessage(String msg) { toast(msg); }
+    /** What the core has to say, as a short message. Its line about a missing BIOS file ("No PlayStation BIOS file found - add for better compatibility", at the first
+     *  game after every start of the app) is kept back (0.34): one is built in and no file is needed, so it told most players of a fault that isn't there.
+     *  SETTINGS > SYSTEM > BIOS says which one there is, and so does the core's log, for a report. */
+    @Override public void onCoreMessage(String msg) { if (msg.indexOf("BIOS") < 0) toast(msg); }
     @Override public void onRelic(String[] text) { if (running) relicBox.show(text); }
 
     /** Leaving the app: pause, then save the memory card and where you are, at once (see saveOnLeave). */
@@ -1192,6 +1310,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         combos().releaseAll(); rwKey = rwCombo = false; holdRewind();
         gameView.onPause();
         if (running) { emu.paused = true; saveOnLeave(); }
+        closeReader();
         menuJs("sceneSleep()");
         access.away(android.os.SystemClock.uptimeMillis());   // last: Android's question comes up after this
     }
@@ -1199,22 +1318,26 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     @Override protected void onResume() {
         super.onResume();
         CrashReport.step(CrashReport.FG);
+        cardWatch.resumed();
         resumed = true;
         gameView.onResume();
         hideSystemUi();
         if (running && !menuVisible) emu.paused = false;
-        if (menuVisible) menuJs("sceneWake()");
+        if (menuVisible) { menuJs("discsWake()"); menuJs("sceneWake()"); }   // discsWake (0.35): the disc may have come or gone meanwhile, with a card
         if (access.never && hasStorage()) { access.never = false; prefs.edit().remove("filesNeverAsk").apply(); }   // SotN 0.32: should it be taken away again, Android asks
         if (!storageIn && hasStorage()) {                  // file access given in Android's settings meanwhile
             if (running) menuJs("refresh()");              // a game that is on keeps its folders until the next start
-            else { CrashReport.step("storage permission: allowed in Android's settings"); storageReady(); }
+            else { CrashReport.step("storage permission: allowed in Android's settings"); storageReady(false, !picking); }
         }
         ui.postDelayed(new Runnable() { public void run() { applyLayout(); } }, 200);
     }
 
     @Override protected void onDestroy() {
+        cardWatch.close();
         displays.unregisterDisplayListener(this);
         ((android.hardware.input.InputManager) getSystemService(Context.INPUT_SERVICE)).unregisterInputDeviceListener(padWatch);
+        findStop();
+        files.stopCopy();
         closePresentation();
         stopGame();
         ui.removeCallbacksAndMessages(null);
@@ -1222,8 +1345,13 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         synchronized (linkIo) { linkIo.shutdownNow(); }
         if (ra != null) ra.close();
         closeDisc1();
+        closePick();
         raClose(0);
         raClose(1);
+        /* the pages end with this screen (0.35, as in Koudelka Dual): Android can make it again in the same process while the file picker is up, and the old page went on beside the new one */
+        if (link != null) { ViewGroup p = (ViewGroup) link.getParent(); if (p != null) p.removeView(link); link.destroy(); link = null; }
+        root.removeView(menu);
+        menu.destroy();
         CrashReport.step(CrashReport.CLOSED);
         super.onDestroy();
     }
@@ -1631,9 +1759,10 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     }
 
     // ---------------------------------------------------------------- helpers
-    /** A short message, from any thread. */
+    /** A short message, from any thread. A whole sentence stays for Android's long time (0.35): the short one is over after two seconds. */
     void toast(final String s) {
-        ui.post(new Runnable() { public void run() { Toast.makeText(MainActivity.this, s, Toast.LENGTH_SHORT).show(); } });
+        final int time = s != null && s.length() > 40 ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT;
+        ui.post(new Runnable() { public void run() { Toast.makeText(MainActivity.this, s, time).show(); } });
     }
 
     /** Calls a function on the menu page, e.g. menuJs("refresh()"), only if the page has it (it may still be loading). */
@@ -1711,6 +1840,24 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         else saveIo.execute(transaction);
     }
 
+    /** IMPORT CARD: a picked file's bytes (null when it couldn't be read) go in as the memory card. installCard says what came of it. UI thread. */
+    private void importCard(byte[] raw) {
+        byte[] c = normalizeCard(raw);
+        if (c == null) { toast(raw == null ? "That file couldn't be read." : "That file isn't a PS1 memory card (128 KB .srm / .mcr / .mcd / .gme)"); return; }
+        installCard(c, "import");
+    }
+
+    private static final int BIOS_SIZE = 512 << 10;
+    /** A BIOS file goes into the app's own system folder under its own name; false when it isn't one by the core's own test (libretro.c, try_use_bios). */
+    private boolean importBios(String name, byte[] b) {
+        if (b == null || b.length != BIOS_SIZE) return false;
+        if (!(b[1] == 0 && b[2] == 8 && b[3] == 0x3c && b[4] == 0x3f) && !new String(b, 0x12c, 13, java.nio.charset.StandardCharsets.ISO_8859_1).equals("PS compatible")) return false;
+        try (OutputStream o = new FileOutputStream(new File(sysDir, FilePick.safe(name)))) { o.write(b); }
+        catch (Exception e) { CrashReport.step("the BIOS wasn't added", e); return false; }
+        CrashReport.step("BIOS added");
+        return true;
+    }
+
     /** For Settings > Card: whether the card exists and is formatted, blocks used, and the saves' names. */
     JSONObject cardInfo() throws Exception {
         JSONObject o = new JSONObject();
@@ -1740,6 +1887,43 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     private File statePath(int slot) { return slot == 0 ? quickState() : SlotFiles.state(stateDir, slot); }
     File quickState() { return new File(stateDir, "SotN.quick.state"); }
 
+    // ---------------------------------------------------------------- a disc file being picked (0.35, Koudelka Dual 0.14's)
+    // The menu page reads the file's own ID (menu/rahash.js, RH.id) before it's put in the disc's place, so another game never replaces the disc that's
+    // there. One file is kept open: a .chd takes hundreds of small reads.
+    private RandomAccessFile pickOpen;
+    private String pickFor;
+    private static boolean discName(String n) { n = n.toLowerCase(Locale.US); for (String x : DISC_EXT) if (n.endsWith(x)) return true; return false; }
+    private synchronized RandomAccessFile pickFile(String path) throws Exception {
+        if (path == null || !discName(path)) throw new Exception("not a disc file");
+        if (CardWatch.going(files.where, new File(path))) throw new Exception("the SD card is out");
+        if (pickOpen == null || !path.equals(pickFor)) {
+            closePick();
+            File f = DiscFile.data(new File(path));
+            if (CardWatch.going(files.where, f)) throw new Exception("the SD card is out");
+            pickOpen = new RandomAccessFile(f, "r");
+            pickFor = path;
+        }
+        return pickOpen;
+    }
+    synchronized double pickSize(String path) { try { return pickFile(path).length(); } catch (Exception e) { return 0; } }
+    /** Base64, or "ERR:why". */
+    synchronized String pickRead(String path, double off, int len) {
+        if (len <= 0 || len > (16 << 20)) return "ERR:bad length";
+        try {
+            RandomAccessFile f = pickFile(path);
+            byte[] b = new byte[len];
+            f.seek((long) off);
+            int n = 0, r;
+            while (n < len && (r = f.read(b, n, len - n)) > 0) n += r;
+            return Base64.encodeToString(b, 0, n, Base64.NO_WRAP);
+        } catch (Exception e) { closePick(); return "ERR:" + (e.getClass() == Exception.class ? "" : e.getClass().getSimpleName() + ": ") + e.getMessage(); }   // a plain one: this app's own words
+    }
+    synchronized void closePick() {
+        try { if (pickOpen != null) pickOpen.close(); } catch (Exception ignored) {}
+        pickOpen = null;
+        pickFor = null;
+    }
+
     // ---------------------------------------------------------------- RetroAchievements (0.49, softcore only)
     // Fire Emblem Dual 0.43's way (Dual Playbook 13): Ra.java drives jni/ra.c (the login, the set at each game, the network,
     // the messages); this gives it the native calls, the preferences, the cards, the login box and the disc's hash. The frames
@@ -1751,8 +1935,9 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
     // file's key. Kept per disc slot in prefs ("raHash0", "raHash1": the key, a new line, the hash), so each file is read once.
     /** The file a disc slot's sectors are in (a .cue or .m3u followed), or null. */
     File raData(int slot) {
-        String p = slot == 0 || slot == 1 ? discPath(slot) : "";
-        return p.isEmpty() || !new File(p).isFile() ? null : DiscFile.data(new File(p));
+        if (slot != 0 && slot != 1 || !discOk(slot)) return null;
+        File f = DiscFile.data(new File(discPath(slot)));
+        return CardWatch.going(files.where, f) ? null : f;
     }
     /** The disc file's key: its path, size and time, so another file (or the same one changed) is read again. */
     String raKey(int slot) { File f = raData(slot); return f == null ? "" : f.getAbsolutePath() + "|" + f.length() + "|" + f.lastModified(); }
@@ -1974,7 +2159,9 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 for (int s = 0; s < 2; s++) {
                     JSONObject d = new JSONObject();
                     String p = discPath(s);
-                    d.put("path", p); d.put("name", p.isEmpty() ? "" : new File(p).getName()); d.put("ok", discOk(s));
+                    boolean ok = discOk(s);
+                    d.put("path", p); d.put("name", p.isEmpty() ? "" : new File(p).getName()); d.put("ok", ok);
+                    if (CardWatch.vol(files.where, new File(p)) != null) { d.put("card", true); if (!ok && cardOut(s)) d.put("out", true); }   // 0.35: on an SD card or a drive, and that isn't in
                     d.put("raKey", raKey(s)); d.put("raHash", !raHash(s).isEmpty());   // RetroAchievements: read for its hash yet?
                     discs.put(d);
                 }
@@ -1994,7 +2181,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 o.put("fastForward", emu.fastForward);
                 JSONObject opts = new JSONObject();
                 String[] bools = { "showAtStart:true", "stickDpad:true", "smooth:true", "integer:false",
-                        "hires:false", "wide:true", "wideFramed:true", "wideGilded:true", "rewind:true", "hleBios:false", "link:true", "swapScreens:false", "muted:false", "resume:true", "maps3d:true",
+                        "hires:false", "wide:true", "wideFramed:true", "rewind:true", "hleBios:false", "link:true", "swapScreens:false", "muted:false", "resume:true", "maps3d:true",
                         "fxLight:false", "fxWater:false", "fxShadow:false", "fxAir:false", "mapDs:true" };
                 for (String bb : bools) { String[] kv = bb.split(":"); opts.put(kv[0], prefs.getBoolean(kv[0], Boolean.parseBoolean(kv[1]))); }
                 opts.put("touchMode", prefs.getInt("touchMode", AUTO));
@@ -2003,6 +2190,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 opts.put("opacity", prefs.getInt("opacity", 55));
                 opts.put("padType", prefs.getInt("padType", 0));
                 opts.put("screen", prefs.getInt("screen", 0));
+                opts.put("borders", borders());
                 o.put("fxFailed", gameView.fx.failed != null);
                 opts.put("layout", layoutChoice());
                 opts.put("stickThreshold", prefs.getInt("stickThreshold", 40));
@@ -2028,13 +2216,18 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 o.put("room3d", rooms);
                 o.put("ra", raJson());
                 o.put("crash", crashLine == null ? "" : crashLine);   // the launcher's line after a crash report was saved (0.15)
+                Cut cu = cut;
+                if (cu != null) { if (cutOver(cu)) cut = null; else o.put("cut", new JSONObject().put("kept", cu.kept)); }
+                files.state(o);                                    // 0.35: picked, picking, copy
+                DiscFinder.Search se = search;
+                if (se != null && !se.told) o.put("find", new JSONObject().put("n", se.number).put("asked", se.asked));
                 return o.toString();
             } catch (Exception e) { return "{}"; }
         }
 
         // ---- the 3D map's room files: this page copies them off Disc 1 while it's up, the first time there's a Disc 1
         @JavascriptInterface public boolean menuUp() { return menuVisible; }
-        @JavascriptInterface public double disc1Size() { return discOk(0) ? disc1Data().length() : 0; }
+        @JavascriptInterface public double disc1Size() { File f = discOk(0) ? disc1Data() : null; return f == null ? 0 : f.length(); }
         @JavascriptInterface public String disc1Read(double off, int len) { return readDisc1(off, len); }
         @JavascriptInterface public boolean room3dFits() { return getFilesDir().getUsableSpace() + roomFiles.bytes() >= ROOM3D_ROOM; }
         @JavascriptInterface public boolean room3dHas(int i) { return roomFiles.has(i); }
@@ -2055,7 +2248,11 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         @JavascriptInterface public void raLogin() { ui.post(new Runnable() { public void run() { showRaLogin(); } }); }
         @JavascriptInterface public void raLogout() { ui.post(new Runnable() { public void run() { ra.logout(); } }); }
         @JavascriptInterface public String raList() { return ra.achievementsJson(); }
-        @JavascriptInterface public void raFont(String dataUrl) { if (!cards.hasFont()) cards.setFont(dataUrl); }
+        @JavascriptInterface public void raFont(String dataUrl) { cards.setFont(dataUrl); }
+        /** 0.37: a border's picture, which this page makes from the disc (sotnart.js, ART.border), for the core to draw; empty: it has none */
+        @JavascriptInterface public void borderArt(int which, String b64) {
+            try { Native.setBorderArt(which, b64 == null || b64.isEmpty() ? null : Base64.decode(b64, Base64.DEFAULT)); } catch (Exception ignored) {}
+        }
         @JavascriptInterface public double raDiscSize(int slot) { File f = raData(slot); return f != null ? f.length() : 0; }
         @JavascriptInterface public String raDiscRead(int slot, double off, int len) { return raRead(slot, off, len); }
         @JavascriptInterface public void raHashDone(final int slot, final String key, final String hash) {
@@ -2068,17 +2265,55 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
             }});
         }
 
-        // ---- the file picker (discs, BIOS, memory cards), storage permission, discs and BIOS
+        // ---- choosing files (0.35): "disc", "bios" or "card" in Android's own picker. A picked disc waits in state() ("picked") until pickedTaken; one with
+        // no path the app can read is copied in once the page has asked (copyPicked: [{uri, name, size}]), and copyDrop throws away a copy that turns out wrong
+        @JavascriptInterface public void pickFile(String kind) {
+            final int code = "bios".equals(kind) ? FilePick.BIOS : "card".equals(kind) ? FilePick.CARD : FilePick.DISC;
+            ui.post(new Runnable() { public void run() { choose(code, true); } });
+        }
+        @JavascriptInterface public void pickedTaken(int n) { files.taken(n); }
+        @JavascriptInterface public void copyPicked(String list) { files.copy(0, list); }
+        @JavascriptInterface public String copyState() { return files.copyState(); }
+        @JavascriptInterface public void copyStop() { files.stopCopy(); }
+        @JavascriptInterface public void copyDrop(String path) { files.drop(path); }
+        @JavascriptInterface public double copyRoom() { return files.room(); }
+        // ---- FIND MY DISC, and what the search under way has found since the last time: {over, dirs, cut, packed, groups: a folder's files each}; "off" when it was called off
+        @JavascriptInterface public void findDiscs() { ui.post(new Runnable() { public void run() {
+            if (hasStorage()) MainActivity.this.findDiscs(true);
+            else { findNext = true; MainActivity.this.requestStorage(true); }
+        } }); }
+        @JavascriptInterface public String findTake(int n) {
+            try {
+                DiscFinder.Search s = search;
+                JSONObject o = new JSONObject();
+                if (s == null || s.stop || n != s.number) { if (s != null && s.stop) s.told = true; return o.put("over", true).put("off", true).toString(); }   // another number: a new search has begun, and has its own loop
+                boolean over = s.over;                             // asked before what it found: nothing can come after it
+                JSONArray gs = new JSONArray();
+                for (List<File> l : s.take()) { JSONArray g = new JSONArray(); for (File f : l) g.put(files.json(f)); gs.put(g); }
+                if (over) s.told = true;
+                return o.put("over", over).put("cut", s.cut).put("dirs", s.dirs).put("packed", s.packed == null ? "" : s.packed).put("groups", gs).toString();
+            } catch (Exception e) { CrashReport.step("the search's finds", e); return "{\"over\":true,\"off\":true}"; }
+        }
+        @JavascriptInterface public void findStop() { MainActivity.this.findStop(); }
+
+        // ---- the menu's own file list, for a device without a picker: from the device's storage, or from a list of the storages where there's a card too (path ":")
         @JavascriptInterface public String listDir(String path) {
             try {
-                File dir = path == null || path.isEmpty() ? Environment.getExternalStorageDirectory() : new File(path);
-                if (!dir.isDirectory()) dir = Environment.getExternalStorageDirectory();
+                List<File> all = FilePick.storages(MainActivity.this, files.where);
+                File dir = path == null || path.isEmpty() || path.equals(":") ? null : new File(path);
+                if (dir != null && !dir.isDirectory()) dir = null;
+                boolean top = dir == null && all.size() > 1;
+                if (dir == null) dir = Environment.getExternalStorageDirectory();
                 JSONObject o = new JSONObject();
+                JSONArray arr = new JSONArray();
+                if (top) {
+                    for (File f : all) arr.put(new JSONObject().put("name", files.where.onCard(f) ? "SD CARD " + f.getName() : "THIS DEVICE").put("path", f.getAbsolutePath()).put("dir", true).put("size", 0));
+                    return o.put("path", "").put("parent", "").put("entries", arr).toString();
+                }
                 o.put("path", dir.getAbsolutePath());
                 File parent = dir.getParentFile();
-                o.put("parent", parent != null && parent.canRead() ? parent.getAbsolutePath() : "");
+                o.put("parent", all.contains(dir) ? (all.size() > 1 ? ":" : "") : parent != null && parent.canRead() ? parent.getAbsolutePath() : "");
                 File[] fs = dir.listFiles();
-                JSONArray arr = new JSONArray();
                 if (fs != null) {
                     Arrays.sort(fs, new Comparator<File>() { public int compare(File a, File b) {
                         if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
@@ -2088,11 +2323,8 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                         JSONObject e = new JSONObject();
                         e.put("name", f.getName()); e.put("path", f.getAbsolutePath());
                         e.put("dir", f.isDirectory()); e.put("size", f.isDirectory() ? 0 : f.length());
-                        String n = f.getName().toLowerCase(Locale.US);
-                        boolean disc = false;
-                        for (String x : DISC_EXT) if (n.endsWith(x)) disc = true;
-                        e.put("disc", disc);
-                        e.put("bios", !f.isDirectory() && f.length() == 524288);
+                        e.put("disc", discName(f.getName()));
+                        e.put("bios", !f.isDirectory() && f.length() == BIOS_SIZE);
                         long L = f.length();
                         e.put("card", !f.isDirectory() && (L == 131072 || L == 131072 + 64 || L == 131072 + 3904));
                         arr.put(e);
@@ -2102,6 +2334,9 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
                 return o.toString();
             } catch (Exception e) { return "{\"entries\":[]}"; }
         }
+
+        /** A disc image picked in that list, as findTake hands one over: a .bin that a .cue beside it has, by that .cue (DiscFinder.lister). */
+        @JavascriptInterface public String discAt(String path) { try { return files.json(DiscFinder.lister(new File(path))).toString(); } catch (Exception e) { return ""; } }
 
         /** LICENCES (0.29): a text in assets/licenses by its file name, "" if there's none of that name. */
         @JavascriptInterface public String licence(String name) {
@@ -2116,17 +2351,18 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         @JavascriptInterface public void requestStorage() { ui.post(new Runnable() { public void run() { MainActivity.this.requestStorage(true); } }); }
 
         @JavascriptInterface public void setDisc(int slot, String path) {
-            if (slot == 0) prefs.edit().putString("disc1", path == null ? "" : path).apply();
+            if (slot != 0) return;
+            prefs.edit().putString("disc1", path == null ? "" : path).apply();
+            CrashReport.step(path == null || path.isEmpty() ? "the disc cleared" : "the disc chosen");
         }
+        // the page reads a file's own disc ID before it calls setDisc (0.35)
+        @JavascriptInterface public double pickSize(String path) { return MainActivity.this.pickSize(path); }
+        @JavascriptInterface public String pickRead(String path, double off, int len) { return MainActivity.this.pickRead(path, off, len); }
+        @JavascriptInterface public void pickDone() { closePick(); }
 
         @JavascriptInterface public boolean importBios(String path) {
             File src = new File(path);
-            if (!src.isFile() || src.length() != 524288) return false;
-            try (InputStream in = new FileInputStream(src); OutputStream out = new FileOutputStream(new File(sysDir, src.getName()))) {
-                byte[] buf = new byte[65536]; int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                return true;
-            } catch (Exception e) { return false; }
+            return src.isFile() && src.length() == BIOS_SIZE && MainActivity.this.importBios(src.getName(), readAll(src));
         }
 
         @JavascriptInterface public void removeBios(String name) { new File(sysDir, new File(name).getName()).delete(); }
@@ -2178,7 +2414,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
             ui.post(new Runnable() { public void run() {
                 applyInputOptions();
                 if (key.equals("hires") || key.equals("hleBios")) applyCoreOptions();
-                if (key.equals("link") || key.equals("swapScreens") || key.equals("touch") || key.equals("wide") || key.equals("wideFramed") || key.equals("wideGilded") || key.equals("hires") || key.startsWith("fx")) applyLayout();
+                if (key.equals("link") || key.equals("swapScreens") || key.equals("touch") || key.equals("wide") || key.equals("wideFramed") || key.equals("hires") || key.startsWith("fx")) applyLayout();
                 if (key.equals("rewind")) applyRewind();   // OFF frees the history
                 if (key.equals("mapDs") && link != null) link.evaluateJavascript("window.mapLookIs&&mapLookIs(" + v + ")", null);   // 0.33: the castle map's colours, at once
             }});
@@ -2189,7 +2425,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
             ui.post(new Runnable() { public void run() {
                 applyInputOptions();
                 if (key.equals("padType") && running) Native.setPadType(v);
-                if (key.equals("layout") || key.equals("touchMode")) applyLayout();
+                if (key.equals("layout") || key.equals("touchMode") || key.equals("borders")) applyLayout();
                 if (key.equals("screen") && link != null) link.evaluateJavascript("window.lookIs&&lookIs(" + v + ")", null);   // the map screen, at once
             }});
         }
@@ -2231,11 +2467,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
             }});
         }
         @JavascriptInterface public void importCard(final String path) {
-            ui.post(new Runnable() { public void run() {
-                byte[] c = normalizeCard(readAll(new File(path)));
-                if (c == null) { toast("That file isn't a PS1 memory card (128 KB .srm / .mcr / .mcd / .gme)"); return; }
-                installCard(c, "import");
-            }});
+            ui.post(new Runnable() { public void run() { MainActivity.this.importCard(readAll(new File(path))); }});
         }
 
         /** off | window | a PNG in the bezels folder */
@@ -2410,11 +2642,11 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         }
 
         // ---- the disc, for a page that reads it: this app already knows where it is, so no file picker
-        @JavascriptInterface public String discName() { return discOk(0) ? disc1Data().getName() : ""; }
-        @JavascriptInterface public double discSize() { return discOk(0) ? disc1Data().length() : 0; }
+        @JavascriptInterface public String discName() { File f = discOk(0) ? disc1Data() : null; return f == null ? "" : f.getName(); }
+        @JavascriptInterface public double discSize() { File f = discOk(0) ? disc1Data() : null; return f == null ? 0 : f.length(); }
         @JavascriptInterface public void discPick() {
-            if (!discOk(0)) { toast("Pick your disc in the launcher first."); js("window.onDiscPicked&&onDiscPicked(null)"); return; }
-            File f = disc1Data();
+            File f = discOk(0) ? disc1Data() : null;
+            if (f == null) { toast(orCard(0, "Pick your disc in the launcher first.")); js("window.onDiscPicked&&onDiscPicked(null)"); return; }
             js("window.onDiscPicked&&onDiscPicked(" + q(f.getName()) + "," + f.length() + ")");
         }
         @JavascriptInterface public String discRead(double off, int len) { return readDisc1(off, len); }

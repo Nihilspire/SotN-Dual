@@ -18,8 +18,8 @@ body{background:radial-gradient(ellipse at 50% 40%,#0c0c2a 0%,#04040e 70%,#000 1
 /* the quiet screen */
 #quiet{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10rem}
 #logo{width:240rem;max-width:90%;opacity:.35;filter:drop-shadow(0 0 6rem #000)}
-#name{opacity:.45}
-#name .t{transform:scale(2)}
+#name{opacity:.45;display:flex;flex-direction:column;align-items:center;gap:12rem}
+#name .t{transform:scale(2)}   /* two lines since 0.36: in one its 21 letters were wider than the screen */
 #qstats{display:flex;gap:12rem;opacity:.85}
 #qstats>span{display:flex;flex-direction:column;gap:1rem}
 #strip b,#qstats b{font-weight:normal;display:flex;gap:4rem}
@@ -220,14 +220,15 @@ function u32(a){ var v = B.u32(a); return v < 0 ? -1 : v; }
 /* ---- the quiet screen ---- */
 function quietHead(){
   if (ART.logo) { var l = $('logo'); if (l.src !== ART.logo) l.src = ART.logo; l.style.display = ''; $('name').innerHTML = ''; }
-  else $('name').innerHTML = T('SYMPHONY OF THE NIGHT', 'g');
+  else $('name').innerHTML = T('SYMPHONY', 'g') + T('OF THE NIGHT', 'g');
 }
 
 /* ---- the map ---- */
 var blue = ART.map ? ART.bytes(ART.map) : null, ownPal = ART.mpal ? SM.palette(ART.bytes(ART.mpal)) : null, pal = ownPal;
 var pic = document.createElement('canvas'); pic.width = pic.height = 256;   /* the map as the game draws it, turned round in the inverted castle */
 var view = localStorage.getItem('sotnview') || 'near';
-var st = { key:'', inv:false, rx:-1, ry:-1, bounds:null, on:false, img:null };
+/* rx, ry: his room, or while he is in a place that is on no map (here false) the last one that was; -1: none on this map */
+var st = { key:'', inv:false, rx:-1, ry:-1, here:false, bounds:null, on:false, img:null };
 /* 0.33: in the DS games' colours (SM.DS), or this game's own off the disc: SETTINGS > PICTURE > MAP COLORS. The app calls it at once when the
    setting changes, with the game paused under the menu, so the picture last built is painted again here */
 function mapLookIs(ds){ pal = ownPal && ds ? SM.dsPalette(ownPal) : ownPal; if (st.img) { paint(st.img, st.inv); draw(); } }
@@ -275,7 +276,8 @@ function frame(){
   var K = FR.k * s;
   put(FR.corner, 0, 0, false, false); put(FR.corner, W - K, 0, true, false); put(FR.corner, 0, H - K, false, true); put(FR.corner, W - K, H - K, true, true);
 }
-/* rooms on screen: NEAR shows about 30 x 17 rooms round Alucard; WHOLE fits every room seen. Whole device pixels a map pixel. */
+/* rooms on screen: NEAR shows about 30 x 17 rooms round Alucard; WHOLE fits every room seen. Whole device pixels a map pixel. In the dream and in
+   Dracula's room he is on no map, and the game's own has no mark then (0.36): NEAR stays where he was last, without the mark, or is WHOLE */
 function draw(){
   var c = $('map'), x = c.getContext('2d'), W = c.width, H = c.height;
   x.imageSmoothingEnabled = false; x.clearRect(0, 0, W, H);
@@ -283,7 +285,7 @@ function draw(){
   var b = st.bounds || [0, 0, 63, 63], s, cx, cy;
   /* the room in picture pixels: a room is 4 pixels, its inside 3 (one wall pixel shared); the inverted castle sits one pixel left and up */
   var o = st.inv ? 0 : 1, px = st.rx * 4 + o, py = st.ry * 4 + o;
-  if (view === 'whole') {
+  if (view === 'whole' || st.rx < 0) {
     /* 0.33: inside the frame, whose band takes 8 of its own pixels a side, with a map pixel free beside it (until 0.32 the outer rooms ran under it) */
     var bw = (b[2] - b[0] + 1) * 4 + 1, bh = (b[3] - b[1] + 1) * 4 + 1, e = FR ? 16 * framePx() : 0;
     s = Math.max(1, Math.floor(Math.min(W / (bw + 8), H / (bh + 8), (W - e) / (bw + 2), (H - e) / (bh + 2))));
@@ -294,9 +296,9 @@ function draw(){
   }
   var ox = Math.round(W / 2 - cx * s), oy = Math.round(H / 2 - cy * s);
   x.drawImage(pic, ox, oy, 256 * s, 256 * s);
-  st.room = st.rx >= 0 ? [ox + px * s, oy + py * s, 3 * s] : null;   /* canvas pixels, for the tour */
+  st.room = st.here ? [ox + px * s, oy + py * s, 3 * s] : null;   /* canvas pixels, for the tour */
   /* Alucard's room: its inside blinks white, as on the game's own map */
-  if (st.rx >= 0 && (Date.now() >> 8) & 1) { x.fillStyle = '#f8f8f8'; x.fillRect(ox + px * s, oy + py * s, 3 * s, 3 * s); }
+  if (st.here && (Date.now() >> 8) & 1) { x.fillStyle = '#f8f8f8'; x.fillRect(ox + px * s, oy + py * s, 3 * s, 3 * s); }
 }
 $('mapwin').addEventListener('click', function(){ view = view === 'near' ? 'whole' : 'near'; localStorage.setItem('sotnview', view); hint(); draw(); });
 function hint(){ $('hint').innerHTML = T(view === 'near' ? 'NEAR' : 'WHOLE', 'g'); }
@@ -389,7 +391,8 @@ function showTab(t){ tab = t; document.body.classList.toggle('sp', t === 'spells
    Dual Playbook 05 "End report". The game says it's ending itself: g_GameState (0x8003C734) becomes 9, Game_Ending, the moment
    a final fight hands over (sotn-decomp boss/rbo6, st/rcen, boss/bo6), and g_EndingVariant (0x800978B4) says which ending:
    1 worst and 2 bad (Richter struck down, without or with the Holy Glasses), 3 good and 5 best (Dracula, under or over 196%),
-   4 Richter's own (Shaft, playing as Richter). It stays 9 through the epilogue and the credits (about six minutes), then the
+   4 Richter's own (Shaft, playing as Richter). 0 is no ending: the film of the castle in the sky runs in state 9 too, in the middle
+   of the game, and got a card until 0.35. It stays 9 through the epilogue and the credits (about six minutes), then the
    game goes back to the title (0, then 1). The card's numbers are taken the moment it starts (END.d): the play timer goes on
    through the ending and the epilogue's load sets it back a little. The card stays while the ending plays and, once signed,
    after it, until CLOSE; CLOSE holds until the ending is over (no new blank card while the credits still run). A card never
@@ -397,7 +400,8 @@ function showTab(t){ tab = t; document.body.classList.toggle('sp', t === 'spells
    the last 20, in sotnhall: Settings > SIGNED RUNS in the launcher (0.12; on the quiet screen until 0.11). */
 var A_GSTATE = 0x3C734, A_ENDVAR = 0x978B4, A_CHAR = 0x3C9A0, ENDSTATE = 9;
 var END = null;
-try { END = JSON.parse(localStorage.getItem('sotnend') || 'null'); if (END && !END.d) END = null; if (END && !Array.isArray(END.s)) END.s = []; } catch(e) { END = null; }
+function isEnding(v){ return v >= 1 && v <= 5; }
+try { END = JSON.parse(localStorage.getItem('sotnend') || 'null'); if (END && !(END.d && isEnding(END.d.v))) END = null; if (END && !Array.isArray(END.s)) END.s = []; } catch(e) { END = null; }
 function endKeep(){ try { localStorage.setItem('sotnend', JSON.stringify(END ? { d: END.d, saved: END.saved, closed: END.closed, live: END.live, ts: END.ts || '', s: inkShort(END.s) } : null)); } catch(e){} }
 function s32(a){ var v = u32(a); return v < 0 ? null : (v > 0x7FFFFFFF ? v - 0x100000000 : v); }
 function endData(){
@@ -552,7 +556,7 @@ function sigSave(){
 function endClose(){ padClose(); if (END) { END.closed = true; END.open = false; endKeep(); } swapAt = Date.now(); endShownKey = ''; endView(false); quietEnd();
   if (PANEL && railIsOpen) railOpen(false); }   /* 0.11: on one screen, back to the game */
 /* is the ending playing now? */
-function endingNow(){ return u32(A_GSTATE) === ENDSTATE; }
+function endingNow(gs){ return gs === ENDSTATE && isEnding(u32(A_ENDVAR)); }
 /* END.live: the card belongs to the ending playing now. A new ending (END missing or from an ending that's over) gets a new card;
    the same one, after a reload or a CLOSE, keeps its own (so CLOSE holds until the credits are over). */
 function endTick(live){
@@ -654,17 +658,23 @@ var lastStrip = '', lastQ = '';
 function tick(){
   var inGame = B && B.gameId && IDS.test(B.gameId());
   if (inGame && B.running()) {
-    var gs = u32(A_GSTATE), ending = gs === ENDSTATE; endTick(ending);
+    var gs = u32(A_GSTATE); endTick(endingNow(gs));
     var hc = B.readHex(SM.CASTLE_MAP, 0x800), stage = u32(SM.STAGE), inv = !!(stage & 0x20);
     var any = /[1-9a-f]/.test(inv ? hc.slice(0x800) : hc.slice(0, 0x800));
     var left = u32(SM.LEFT), top = u32(SM.TOP), px = u32(SM.PX), py = u32(SM.PY);
     tourStill(gs, [stage, left, top, px, py].join());
     var rx = left + (px >> 8), ry = top + (py >> 8), here = rx >= 0 && rx < 64 && ry >= 0 && ry < 64 && px >= 0 && py >= 0;
-    st.on = !!(blue && pal && any && here) && (gs === 2 || gs === 4);   /* in play or loading a stage; not the ending, title or menus */
-    if (st.on) {
+    /* in play; not the ending, title or menus. While the next area loads the game has his new place and the new stage already, and still the old room: the map, or
+       the quiet screen, stays as it was until he is there (0.36; on the way into the dream he was thought to be in a room that isn't one) */
+    var known = gs === 2 && u32(SM.STEP) === 3;
+    if (known) st.on = !!(blue && pal && any && here); else if (gs !== 2 && gs !== 4) st.on = false;
+    if (st.on && known) {
+      here = here && u32(SM.ONMAP) > 0 && stage !== SM.PROLOGUE;
       var hf = B.readHex(SM.FLAGS, 0x300), key = (inv ? 'i' : 'c') + hc + hf;
       if (key !== st.key) { var cm = hexBytes(hc); paint(SM.build(blue, cm, hexBytes(hf), inv), inv); st.key = key; st.bounds = SM.bounds(cm, inv); }
-      st.inv = inv; st.rx = rx; st.ry = ry;
+      st.inv = inv; st.here = here; if (here) { st.rx = rx; st.ry = ry; } else if (st.rx >= 0 && !SM.seen(hc, st.rx, st.ry, inv)) st.rx = -1;   /* another game's */
+    }
+    if (st.on) {
       var rooms = u32(SM.ROOMS), s = stats() + '<span class="sp"></span>' + T((Math.floor(rooms * 1000 / 942) / 10).toFixed(1) + '%', 'n');
       if (s !== lastStrip) { $('strip').innerHTML = s; lastStrip = s; }
       if (tab === 'spells') spells();
@@ -672,7 +682,7 @@ function tick(){
     var q = st.on ? '' : stats();
     if (q !== lastQ) { $('qstats').innerHTML = q; lastQ = q; }
   } else still.t = 0;
-  if (!inGame) { st.on = false; st.key = ''; if (lastQ) { $('qstats').innerHTML = ''; lastQ = ''; } }
+  if (!inGame) { st.on = st.here = false; st.key = ''; st.rx = -1; if (lastQ) { $('qstats').innerHTML = ''; lastQ = ''; } }
   quietEnd();
   /* paused (the menu over the game): the last picture stays */
   if (document.body.classList.contains('map') !== st.on) { document.body.classList.toggle('map', st.on); if (st.on) size(); }

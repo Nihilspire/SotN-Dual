@@ -1,9 +1,24 @@
-SYMPHONY OF THE NIGHT DUAL 0.33 - Castlevania: Symphony of the Night (PS1, USA) on two screens
+SYMPHONY OF THE NIGHT DUAL 0.39 - Castlevania: Symphony of the Night (PS1, USA) on two screens
 
   Free software under the GNU AGPL-3.0, with no warranty. Its emulator is PCSX-ReARMed (GPL-2.0, libretro/pcsx_rearmed @
   c881679). From 0.29, Settings > System > LICENCES has the credits and the licence of every part. Forked from Xenogears
   Dual 0.58.
-  None of the game is in the app: you pick your own disc image (.cue, .chd, .pbp or .iso of SLUS-00067).
+  None of the game is in the app: you pick your own disc image (.chd, .cue with its .bin files, .bin, .iso or .pbp of SLUS-00067).
+
+YOUR DISC, AND AN SD CARD (new in 0.35)
+  - PICK DISC opens Android's own file picker, so the disc can be on the device, an SD card or a USB drive. (Up to 0.34 the
+    app had a file list of its own, which couldn't leave the device's storage.) BIOS and IMPORT CARD open it too.
+  - With no disc chosen, the app looks for it by itself on the device and on every card, whatever the file is called: it
+    reads each disc image's own number. FIND MY DISC looks again.
+  - A file is looked at before it's chosen, and only the USA disc can be. Pick a .bin that has a .cue beside it, and the .cue
+    is taken.
+  - A .chd, or a .cue with its .bin files, is best. An .iso has no music. With a .pbp there is no map, no menu art and no
+    RetroAchievements.
+  - A disc from a place the app can't play from (some USB drives, a cloud) is copied into its folder, if you say so.
+  - Take the card out while you play, and the game closes with your place and its memory card kept; put it back and press
+    CONTINUE. Up to 0.34 the app just closed, and the next start took that for a crash.
+  - Take it out or put it in with the launcher up, and the launcher shows it by itself. After QUIT TO TITLE the disc's file
+    is closed, so the card can go out then without closing anything.
 
 WHAT IT HAS
   - The game, with Xenogears Dual's launcher, pause menu, save states, CONTINUE, memory card tools, controller
@@ -27,7 +42,8 @@ WHAT IT HAS
   - WIDESCREEN (Settings > Picture, on by default), from 0.4: play is drawn 16:9. The room goes on past the old
     edges, and past a room's end the next room does (only rooms drawn with the same tiles, so not beside a save
     room); the HUD sits at the left edge. Enemies and candles appear and go away out of sight instead of at the old
-    edges. Menus, the map, the loading screen and movies stay 4:3. High-res 3D waits while the game is drawn wide.
+    edges. From 0.37 the title, the game's menus, Game Over and the last scene of an ending fill the screen too. Movies
+    stay 4:3. High-res 3D waits while the game is drawn wide.
     From 0.24 the wide picture stays whole while the next area or a boss's arena loads (for one to three seconds its
     sides went black, the borders vanished and the status bar jumped inward).
     From 0.27 nothing is left out of a room at 16:9. Enemies and scenery were taken away too soon once they were
@@ -68,8 +84,10 @@ WHAT IT HAS
     its 240 lines (the rest is black on a PS1 too), so those are cut off and the view is as wide as the screen's
     shape allows (294 columns on 16:9). The fade between rooms now darkens the sides too (they flashed), and an
     enemy's name stays in its bar. The BEZEL option is gone (the borders do that job now).
-  - BORDERS (Settings > Picture, under WIDE ROOMS), from 0.7: GILDED, the default, frames a narrow room's borders in
-    the gold filigree of the game's own HUD (drawn from the game's art as it plays); BLACK leaves them plain.
+  - BORDERS (Settings > Picture, under WIDE ROOMS): what stands at both sides of a narrow room and, from 0.37, of a movie.
+    GALLERY, new in 0.37 and the default, is a strip of the Marble Gallery's wall, put together from your disc's own
+    graphics. GILDED (from 0.7; the default until 0.36) is a thin bronze line round black, in the style of the game's HUD.
+    BLACK is plain black. If you had chosen BLACK before, it stays.
   - SCREEN LOOK (Settings > Picture), from 0.21, OFF at first: LCD GRID, CRT CURVED or CRT FLAT, on the game, the map
     screen and the menus. On the map screen and in the menus CRT CURVED has the round dark corners, but those pages aren't
     bent. From 0.23 all three keep the picture as bright as it is without them (white stone was too bright through CRT,
@@ -124,6 +142,40 @@ WHAT IT HAS
   - From 0.32 ALLOW FILE ACCESS also works after you have refused access twice. Android no longer asks then, and the button
     did nothing. Now it opens the app's page in Android's settings: choose Permissions there, then Files (Files and media on
     Android 11 and 12, Storage on older versions), allow it and come back. The app then looks for your disc as usual.
+  - From 0.34 the message "No PlayStation BIOS file found - add for better compatibility" is gone. It came up at the first game
+    after every start of the app, though nothing is missing: a BIOS is built in. Settings > System > BIOS says so now, and you
+    can still add a file of your own there.
+  - From 0.36 what was found wrong when a script played the whole game through is put right:
+      THE END         it no longer comes up in the middle of the game, in the scene where the second castle appears
+      WIDESCREEN      no black panel over part of the game for a moment at some doors (Royal Chapel, Clock Tower, Outer Wall
+                      and their inverted twins, with WIDE ROOMS on FRAMED). In the prologue Dracula's life bar stands at the
+                      right, and the dark at the start opens to both edges. A flash fills the sides too. A talk's window at
+                      the top leaves no bit of the status display beside it. The water in Scylla's rooms and the light in
+                      the Catacombs' spike room reach both edges.
+      EFFECTS         WATER draws no second water line in two pools of the caverns, SHADOWS none on open sky, and the
+                      green Axe Knight and the golden Stone Skull no longer glow like lamps. At a door the lamps go dark
+                      with the picture.
+      SECOND SCREEN   NEAR isn't empty any more where the game has no map (the dream), and the title on it fits the screen
+                      before your disc is read
+      LETTERS         the relic box and RetroAchievements' cards have the game's own from the first start on (they had
+                      plain ones until the app was started again)
+  - From 0.37, with WIDESCREEN on, the pictures that still had black at both sides fill the screen or get a border:
+      TITLE, MENUS    the title, the file select, the words after the prologue, Game Over and the last scene of an ending go
+                      on to both edges. The game has no more of these pictures than a 4:3 screen shows, so each goes on
+                      mirrored, a little darker towards the outside. Words and figures aren't repeated.
+      START MENU      its windows reach from one edge to the other; what is written in them stays where it was
+      GAME OVER       the whole wide picture falls away, not only its middle
+      BORDERS         narrow rooms and movies stand between two strips of the Marble Gallery's wall (GALLERY). The bronze
+                      line (GILDED) and BLACK are still there to choose.
+  - From 0.38 the game's own messages are whole. It writes them with the letters in the console's BIOS and cuts each one to
+    the length it has on a PlayStation. The BIOS built into the app had wider letters, so at a save point "Yes" lost the end
+    of its s, "Magically sealed." and "Mist could pass." lost their M, and the START menu cut "Nose-devil Card" short. The
+    app has letters of its own there now, as wide as a PlayStation's. Older save states get them as they load. With a BIOS
+    file of your own nothing was cut, and nothing changes.
+  - From 0.39 the app's own words are whole too. On small screens, such as the Retroid Pocket Duo's lower one, about ten of
+    the launcher's notes lost their last words, and so did long texts in ACHIEVEMENTS and long names in MODS. The card that
+    tells of an achievement during the game was too narrow for its heading, so the points were missing.
+
 NOT YET  - Area names and the slide-out tabs (drops, relics, bosses).
   - In widescreen: the next room's back layers (its doorways show the backdrop colour), and its candles and doors
     until you walk in.
@@ -135,7 +187,7 @@ FILES
     states/SotN.resume.state   where CONTINUE picks up
     mods.txt                   your own GameShark codes
     reports/                   crash reports (from 0.15)
-  On first run with no disc chosen, the app looks for a .cue, .chd, .pbp, .iso or .img with "Symphony of the Night",
-  "SotN" or "SLUS-00067" in its name. The app checks the USA disc ID before opening the memory card.
+  With no disc chosen, the app looks for yours on the device and on every SD card (see above). It checks the USA disc's ID
+  before it opens the memory card.
   If the card cannot be read, check storage access. An invalid card stays untouched until you explicitly
   import or format a card under Settings. Replacing a card requires a successful backup in saves/backup.

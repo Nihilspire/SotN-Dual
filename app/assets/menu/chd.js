@@ -82,11 +82,15 @@ G.CHD={lzma:lzma,inflate:inflate,open:async function(reader){
  var ver=be(h,12,4);if(ver!==5)throw new Error('Only version 5 CHD files can be read (this one is version '+ver+'). Re-make it with a current chdman.');
  var codecs=[];for(var i=0;i<4;i++)codecs.push(String.fromCharCode.apply(null,h.subarray(16+4*i,20+4*i)).replace(/\0/g,''));
  var logical=be(h,32,8),mapoff=be(h,40,8),hunkbytes=be(h,56,4),unit=be(h,60,4),hunks=Math.ceil(logical/hunkbytes);
+ var type=new Uint8Array(hunks),off=new Float64Array(hunks),len=new Uint32Array(hunks);
+ if(!codecs[0]){   /* made without compression (Koudelka Dual 0.17): the map is four bytes a hunk, its place in the file counted in hunks, 0 for one that's empty */
+  var rm=await reader(mapoff,hunks*4);for(i=0;i<hunks;i++){off[i]=be(rm,4*i,4)*hunkbytes;type[i]=off[i]?4:14}}
+ else{
  var mh=await reader(mapoff,16),mapbytes=be(mh,0,4),first=be(mh,4,6),lenbits=mh[12],selfbits=mh[13],parentbits=mh[14];
- var bs=new Bits(await reader(mapoff+16,mapbytes)),dec=hufMap(bs),type=new Uint8Array(hunks),last=0,rep=0;
+ var bs=new Bits(await reader(mapoff+16,mapbytes)),dec=hufMap(bs),last=0,rep=0;
  for(i=0;i<hunks;i++){if(rep>0){type[i]=last;rep--;continue}var v=dec();
   if(v===7){type[i]=last;rep=2+dec()}else if(v===8){type[i]=last;rep=2+16+(dec()<<4);rep+=dec()}else type[i]=last=v}
- var off=new Float64Array(hunks),len=new Uint32Array(hunks),cur=first,lastSelf=0,lastParent=0;
+ var cur=first,lastSelf=0,lastParent=0;
  for(i=0;i<hunks;i++){var t=type[i],o=cur,l=0;
   if(t<4){l=bs.read(lenbits);cur+=l;bs.read(16)}
   else if(t===4){l=hunkbytes;cur+=l;bs.read(16)}
@@ -95,12 +99,13 @@ G.CHD={lzma:lzma,inflate:inflate,open:async function(reader){
   else if(t===9||t===10){if(t===10)lastSelf++;type[i]=5;o=lastSelf}
   else if(t===11){type[i]=6;o=lastParent=Math.floor(i*hunkbytes/unit)}
   else if(t===12||t===13){if(t===13)lastParent+=hunkbytes/unit;type[i]=6;o=lastParent}
-  off[i]=o;len[i]=l}
+  off[i]=o;len[i]=l}}
  var frames=hunkbytes/2448,cache={},order=[];
  async function hunk(n){if(cache[n])return cache[n];var t=type[n],data;
   if(t===5)data=await hunk(off[n]);
   else if(t===6)throw new Error('This CHD needs a parent file; use a stand-alone .chd.');
   else if(t===4)data=await reader(off[n],hunkbytes);
+  else if(t===14)data=new Uint8Array(hunkbytes);
   else{var src=await reader(off[n],len[n]),c=codecs[t],eccb=(frames+7)>>3,cb=hunkbytes<65536?2:3,hb=eccb+cb,base=be(src,eccb,cb),sec;
    if(c==='cdlz')sec=lzma(src.subarray(hb,hb+base),3,0,2,frames*2352);
    else if(c==='cdzl')sec=inflate(src.subarray(hb,hb+base),frames*2352);

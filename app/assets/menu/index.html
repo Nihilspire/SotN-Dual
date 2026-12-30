@@ -20,6 +20,9 @@ body{font-size:1rem;color:#efefef;font-family:monospace}
 .g{display:inline-block;width:8rem;height:8rem;background-size:128rem 128rem;image-rendering:pixelated;vertical-align:top}
 .t{display:inline-block;white-space:nowrap;height:8rem;line-height:0;vertical-align:top}
 .row{display:flex;align-items:center;min-height:13rem;gap:4rem}
+/* a name beside its buttons, in as many lines as it takes (MODS): its words, one after another; only a word longer than a line is broken. 6rem: with the row's gap, room for the red arrow */
+.lns{display:flex;flex-wrap:wrap;gap:2rem 8rem;flex:1 1 0;min-width:0;margin-right:6rem;padding:2rem 0}
+.lns .t{white-space:normal;height:auto;max-width:100%}
 .row>.t{min-width:0;overflow:hidden}
 .sp{flex:1}
 .scroll{flex:1;min-height:0}
@@ -80,6 +83,9 @@ input[type=text]{background:#06062a;color:#efefef;border:1rem solid #9ea2c4;font
 .mb.off{opacity:.4;pointer-events:none}
 .mb.warn{background:#4a1410;border-color:#e8352a}
 .std .line{flex:none;display:flex;flex-direction:column;align-items:center;gap:2rem;min-height:var(--lh,9rem)}   /* two lines kept free where a button has a note */
+/* over that line (0.35): how far the search for the disc is, and a copy under way */
+.fdst,.cpst{display:flex;flex-direction:column;align-items:center;gap:2rem}
+.fdst:empty,.cpst:empty,.m3st:empty{display:none}   /* an empty one would still keep a gap open */
 .std .foot{flex:none;display:flex;justify-content:center;height:9rem}
 /* the backdrop (Dual Playbook 05): sotnscene.js draws the title screen's carved rock behind every page and puts class sscene on
    <html>. The pages go see-through; the buttons keep their navy, a little see-through (but the focused and armed ones, which keep
@@ -220,7 +226,7 @@ addEventListener('resize',function(){fit();render()});fit();
    is armed (format, reset, a save state's SAVE or LOAD), the screen stack, the file picker. */
 let fmtArm = false, resetArm = false, hallArm = false, armT = 0;
 let stArm = null, stTimer = 0, stMsg = '', stCol = 'c';
-let S = {opts:{}}, stack = ['s-launch'], pickSlot = 0, pickMode = 'disc', cwd = '', parentDir = '', fileItems = [];
+let S = {opts:{}}, stack = ['s-launch'], pickMode = 'disc', cwd = '', parentDir = '', fileItems = [];
 
 /* ---------------- helpers: building the screens ----------------
    T(text, colour) draws text in the game's menu font (sotnfont.js). Every tappable thing is a .nav with a stable
@@ -252,16 +258,17 @@ function when(t){ if (!t) return 'EMPTY';
 function thumb(img, cls){ return '<span class="thumb'+(img?'':' none')+(cls?' '+cls:'')+'"'+(img?' style="background-image:url(\''+img+'\')"':'')+'></span>'; }
 
 /* ---------------- screens: which one is showing, and the calls the app makes ----------------
-   The app calls back(), openPause(), openLauncher(), refresh() and layoutChanged() (MainActivity.menuJs). */
+   The app calls back(), openPause(), openLauncher(), refresh(), discsWake(), pickOwn() and layoutChanged() (MainActivity.menuJs). */
 function load(){ try { S = JSON.parse(App.state()); } catch(e){ S = {opts:{}}; } S.opts = S.opts || {}; }
 function cur(){ return document.querySelector('.screen.on').id; }
-function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); fitStd(); sceneFit(); tourCheck(); setTimeout(focusFirst, 0); }
+function show(id){ if (id !== 's-discs' && cur() === 's-discs') discsLeft(); document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); fitStd(); sceneFit(); tourCheck(); setTimeout(focusFirst, 0); }
 /* the backdrop is laid out round the launcher's column, logo and foot line, so it measures them whenever the launcher is drawn or
    shown (it builds again only if they moved); the other pages leave it where it is */
 function sceneFit(){ if (window.SScene && cur() === 's-launch') SScene.relayout(); }
 function go(id){ stack.push(id); render(); show(id); }
 window.back = function(){
   if (tour.on) { tourStep(-1); return; }                                             /* the tour first: a step back, or out on its first */
+  if (cur() === 's-discs' && pk.far) { farNo(); return; }                            /* COPY IT?: BACK is NO (0.35) */
   if (cur() === 's-states' && stArm) { stDisarm(); stMsg = ''; render(); return; }   /* BACK first clears an armed SAVE or LOAD */
   if (resetArm || fmtArm || hallArm) { disarm(); render(); return; }                  /* and an armed RESET, FORMAT or CLEAR ALL */
   if ((cur() === 's-buttons' || cur() === 's-spellkeys') && S.bindWait >= 0) { App.bindCancel(); setTimeout(refresh, 40); return; }   /* and a button waiting for its key */
@@ -271,16 +278,19 @@ window.back = function(){
   if (stack.length > 1) { stack.pop(); refresh(); show(stack[stack.length-1]); if (from) refocus(from); return; }
   if (cur() === 's-pause' || (cur() === 's-launch' && S.running)) App.resume();
 };
-function refocus(key){ setTimeout(function(){ const e = document.querySelector('.screen.on [data-key="'+key+'"]'); if (e) { e.focus({preventScroll:true}); e.scrollIntoView({block:'nearest'}); } }, 0); }
+function refocus(key){ setTimeout(function(){ const e = document.querySelector('.screen.on [data-key="'+key+'"]:not(.off)'); if (e) { e.focus({preventScroll:true}); e.scrollIntoView({block:'nearest'}); } }, 0); }
 window.openPause = function(){ stack = ['s-pause']; resetArm = false; stDisarm(); refresh(); show('s-pause'); };
-window.openLauncher = function(){ stack = ['s-launch']; refresh(); show('s-launch'); };
+/* at: the button the pointer goes to, also while that is dimmed. A game closed for its SD card gives CONTINUE, which waits for the card (0.35); without it the pointer stays where it was */
+window.openLauncher = function(at){ stack = ['s-launch']; refresh(); show(stack[stack.length-1]);   /* the disc page when a picked file waited for this one (0.35) */
+  const e = at && !tour.on ? document.querySelector('.screen.on [data-key="'+at+'"]') : null; if (e) e.focus({preventScroll:true}); };
 window.layoutChanged = function(){ fit(); };
 /* raHashCheck: a disc not read for RetroAchievements yet; the ACHIEVEMENTS list is read again while it's showing (an unlock,
-   its pictures arriving) */
-window.refresh = function(){ load(); artCheck(); m3Check(); raHashCheck(); if (cur() === 's-ach') loadAch(); render(); };
+   its pictures arriving). saidCheck, pickedCheck, findCheck, copyCheck (0.35): what was said of the disc and isn't so any more, a disc that was picked,
+   the search for it, a copy under way */
+window.refresh = function(){ load(); saidCheck(); pickedCheck(); findCheck(); copyCheck(); artCheck(); m3Check(); raHashCheck(); if (cur() === 's-ach') loadAch(); render(); };
 /* redraws every screen, keeping the focused item and each list's scroll position */
 function render(){
-  const fk = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-key') : null;
+  const fa = document.activeElement, fk = fa && fa.getAttribute ? fa.getAttribute('data-key') : null, here = !!(fk && fa.closest('.screen.on'));
   const sc = [...document.querySelectorAll('.scroll>.in')].map(e => e.scrollTop);
   const bs = [...document.querySelectorAll('.std .body')].map(e => e.scrollTop);
   navSeq = 0;
@@ -289,10 +299,14 @@ function render(){
   fitStd(); screenLook(S.opts.screen || 0, document.body);
   document.querySelectorAll('.scroll>.in').forEach((e,i) => { if (sc[i]) e.scrollTop = sc[i]; });
   document.querySelectorAll('.std .body').forEach((e,i) => { if (bs[i]) e.scrollTop = bs[i]; });
-  if (fk && !tour.on) { const e = document.querySelector('.screen.on [data-key="'+fk+'"]'); if (e) e.focus({preventScroll:true}); }
+  if (fk && !tour.on) { const e = document.querySelector('.screen.on [data-key="'+fk+'"]'), to = here && cur() === 's-discs' ? discsAt(e) : e;
+    if (to) { to.focus({preventScroll:true}); if (to !== e) to.scrollIntoView({block:'nearest'}); } }
   sceneFit();
   tourCheck();   /* the launcher's tour: starts by itself once, and goes with the new rows while it's up */
 }
+/* the disc may have come or gone: the app is back in front, or an SD card went out or came in while it's open (0.35; MainActivity.discsMoved). Only the two pages that show it
+   are drawn again, so that nothing typed in MODS is lost; any other page leads back here through back(), which reads it all anew */
+window.discsWake = function(){ if (cur() === 's-launch' || cur() === 's-discs') refresh(); };
 
 /* ---------------- the standard layout (0.53) ----------------
    Every menu page as Portrait of Ruin Dual 0.35 lays it out (Dual Playbook 05): the game's logo with DUAL under it, one centred column of buttons the same width, a line under them (what's
@@ -311,20 +325,25 @@ function mbHtml(i){
     + ' aria-label="'+ha(i.label + (i.val !== undefined ? ': ' + i.val : ''))+'"' + (i.first ? ' data-first' : '')
     + (i.note ? ' data-note="'+ha(i.note)+'"' : '') + ' onclick="'+(i.off ? '' : i.js)+'">'+txt+'</span>';
 }
-/* the lines under the column: [[text, colour], ...], each wrapped to the screen's width (at most 3 lines a text) */
+/* the lines under the column: [[text, colour, the most lines it may take (6)], ...], each wrapped to the screen's width. The limit is for words from outside (a file's
+   name, a server's error). Our own must never meet it, nor move the rows: a button's note takes two lines at 38 letters, the Duo's lower screen (0.39; until then nine
+   notes lost their end there) */
+function lineLen(){ return Math.max(24, Math.floor((remW() - 16) / 8)); }
 function lines(a){ if (!a) return ''; if (!Array.isArray(a)) a = [[a, 'c']];
-  const n = Math.max(24, Math.floor((remW() - 16) / 8));
-  return a.map(([t, c]) => wrapC(t, n, 3).map(l => '<div>'+T(l, c || 'c')+'</div>').join('')).join(''); }
+  return a.map(([t, c, m]) => wrapC(t, lineLen(), m || 6).map(l => '<div>'+T(l, c || 'c')+'</div>').join('')).join(''); }
+/* how many lines the longest of these texts takes: room is kept for what may come, so that no button moves under a finger when it does (0.35) */
+function tall(a){ return Math.max(...a.map(t => wrapC(t, lineLen()).length)); }
 function foot(){ return 'v' + (S.version || '') + '  PCSX ReARMed GPL-2.0  ' + (S.spanned || S.secondScreen ? 'TWO SCREENS' : 'ONE SCREEN'); }
 /* a page: items (buttons) or o.raw (CONTROLLER BUTTONS' grid), o.line (the line under them), o.msg (instead of it: what an armed
-   button's next press does), o.title (a title in place of the logo), o.cols (a fixed number of columns), o.bar (buttons under the grid) */
+   button's next press does), o.title (a title in place of the logo), o.cols (a fixed number of columns), o.bar (buttons under the grid),
+   o.pre and o.extra (HTML over and under the line), o.room (so many lines are kept free) */
 function stdPage(id, items, o){ o = o || {};
   const w = o.bw || Math.max(120, Math.max(0, ...items.map(chars)) * 8 + 10);
   const head = o.title ? '<div class="hdr"><div class="big">'+T(o.title, 'y')+'</div></div>'
     : '<div class="hdr">'+(window.ART && ART.logo ? '<img class="logo" src="'+ART.logo+'" alt="">' : '<div class="big">'+T('SYMPHONY OF THE NIGHT','y')+'</div>')+'<div class="dual">'+T('D U A L', 'y')+'</div></div>';
-  lineDef[id] = lines(o.line) + (o.extra || ''); lineMsg[id] = o.msg ? lines(o.msg) : '';
+  lineDef[id] = (o.pre || '') + lines(o.line) + (o.extra || ''); lineMsg[id] = o.msg ? lines(o.msg) : '';
   const el = $(id); el.classList.add('std');
-  el.style.setProperty('--lh', items.concat(o.bar || []).some(i => i.note) ? '18rem' : '9rem');
+  el.style.setProperty('--lh', Math.max(items.concat(o.bar || []).some(i => i.note) ? 18 : 9, (o.room || 0) * 10 - 2) + 'rem');
   el.innerHTML = head + '<div class="body"><div class="mcol'+(o.raw ? ' keys' : '')+'"'+(o.cols ? ' data-cols="'+o.cols+'"' : '')+' style="--bw:'+w+'rem">'
     + (o.raw || items.map(mbHtml).join('')) + '</div></div>' + (o.bar ? '<div class="kbar">'+o.bar.map(mbHtml).join('')+'</div>' : '')
     + '<div class="line">'+(lineMsg[id] || lineDef[id])+'</div><div class="foot">'+T(foot(), 'g')+'</div>';
@@ -359,8 +378,9 @@ document.addEventListener('focusin', function(e){
   const l = s.querySelector('.line'); if (!l) return;
   const n = e.target.getAttribute && e.target.getAttribute('data-note');
   l.innerHTML = lineMsg[s.id] || (n ? lines(n) : lineDef[s.id]);
-  m3Show();   /* the launcher's line holds the 3D maps' count: as it is now, not as it was when the page was drawn */
+  m3Show(); findShow(); copyShow();   /* the line holds the 3D maps' count, the search's and a copy's: as they are now, not as they were when the page was drawn */
 });
+const TAP_MS = 350;   /* a second tap sooner than this is a double tap, not an answer to what the first one changed */
 function disarm(){ clearTimeout(armT); resetArm = fmtArm = hallArm = false; }
 /* RESET, FORMAT and CLEAR ALL ask first: the button turns red and reads SURE?, and a second press within 3 s does it */
 function arm(which){ disarm(); if (which === 'reset') resetArm = true; else if (which === 'hall') hallArm = true; else fmtArm = true; armT = setTimeout(() => { disarm(); render(); }, 3000); render(); }
@@ -372,7 +392,7 @@ function arm(which){ disarm(); if (which === 'reset') resetArm = true; else if (
 function renderLaunch(){
   const d = S.discs || [{},{}], boot = S.bootDisc || 0, r = S.running ? null : S.resume, any = d[0].name, it = [];
   /* S.allowIn (SotN 0.32): refused twice, Android no longer asks, and a press opens its settings instead. It is the name of what to allow there */
-  if (!S.storage) it.push({label:'ALLOW FILE ACCESS', js:'App.requestStorage()', key:'allow', note: S.allowIn ? 'Opens Android\'s settings. Under Permissions, allow ' + S.allowIn + '.' : 'The app needs it to read your disc.'});
+  if (!S.storage) it.push({label:'ALLOW FILE ACCESS', js:'App.requestStorage()', key:'allow', note: S.allowIn ? 'Opens Android\'s settings. Under Permissions, allow ' + S.allowIn + '.' : 'The app needs it to find and read your disc.'});
   if (S.running) it.push({label:'RESUME', js:'App.resume()', key:'resume'});
   else {
     if (r) it.push({label:'CONTINUE', js:'App.continueGame()', key:'cont', off: !(d[r.disc]||{}).ok});
@@ -381,28 +401,53 @@ function renderLaunch(){
   /* with no game on, the page can only load: dimmed while no slot is saved (as LOAD STATE was until 0.52) */
   it.push({label:'SAVE STATES', js:'openStates()', key:'states', off: !S.running && !stUsed()});
   if (raSet()) it.push({label:'ACHIEVEMENTS', val: achVal(), js:'openAch()', key:'lach'});
-  /* before any disc is chosen, PICK DISCS is the one focused (as Portrait of Ruin's PICK ROM) */
-  if (!S.running) it.push({label: any ? 'CHANGE DISC' : 'PICK DISC', js:"go('s-discs')", key:'discs', first: !any});
+  /* before any disc is chosen, PICK DISC is the one focused (as Portrait of Ruin's PICK ROM); without file access it's ALLOW FILE ACCESS, the top one: with it the app finds the disc itself (0.35) */
+  if (!S.running) it.push({label: any ? 'CHANGE DISC' : 'PICK DISC', js:"go('s-discs')", key:'discs', first: !any && !!S.storage});
   if (m3Due() && m3.err) it.push({label:'3D MAPS: TRY AGAIN', js:'m3Retry()', key:'m3retry', note: m3.err + ' The game still plays.'});
   it.push({label:'SETTINGS', js:"go('s-settings')", key:'settings'});
   it.push({label:'EXIT', js:'App.exitApp()', key:'exit'});
   const ln = [];
-  if (r) ln.push((d[r.disc]||{}).ok ? ['LEFT OFF '+when(r.t), 'c'] : ['CHOOSE THE DISC AGAIN TO CONTINUE', 'r']);
-  else if (!any) ln.push(['PICK YOUR OWN SYMPHONY OF THE NIGHT DISC IMAGE', 'c']);
-  else { ln.push(d[0].ok ? ['DISC READY', 'c'] : ['CHOOSE THE DISC AGAIN', 'r']); }
+  if (r && (d[r.disc]||{}).ok) ln.push(['LEFT OFF '+when(r.t), 'c']);
+  /* the disc is on an SD card that isn't in, or is going (0.35: the app's state says so): what to do is put it back, whatever a search came to */
+  else if (d[0].out) ln.push([r ? 'PUT THE SD CARD BACK TO CONTINUE' : 'PUT THE SD CARD BACK, OR CHOOSE THE DISC AGAIN', 'r']);
+  else if (d[0].ok) ln.push(['DISC READY', 'c']);
+  /* 0.35: with no disc there the app looks for it by itself: how far it is (or a copy) stands over this line (discStatus), and then what came of it */
+  else if (!fd.on && !S.copy) ln.push(fd.msg ? [fd.msg, fd.col, 5] : r ? ['CHOOSE THE DISC AGAIN TO CONTINUE', 'r'] : any ? ['CHOOSE THE DISC AGAIN', 'r']
+    : S.storage ? ['PICK YOUR OWN SYMPHONY OF THE NIGHT DISC IMAGE', 'c'] : ['ALLOW FILE ACCESS, THEN THE APP LOOKS FOR YOUR DISC', 'c']);
+  /* the card with the disc went out in play (0.35; MainActivity.closeForCard), until the disc is there again */
+  if (S.cut) ln.unshift(['THE SD CARD CAME OUT, SO THE GAME WAS CLOSED.' + (S.cut.kept ? ' YOUR PLACE IS KEPT.' : ''), 'y']);
   if (ART.busy) ln.push(['READING THE TITLE ART FROM YOUR DISC', 'g']); else if (ART.err) ln.push([ART.err, 'r']);
   /* crash reports (0.15, Dual Playbook 15): after the last run's report was saved, one red line says where, until a game starts */
   if (S.crash) ln.push([S.crash, 'r']);
   /* the 3D maps' copy counts up here while the menu is up (m3Show) */
-  stdPage('s-launch', it, {line: ln, extra: '<div class="m3st">'+m3Status()+'</div>'});
+  stdPage('s-launch', it, {line: ln, pre: discStatus(), room: d[0].ok ? 0 : tall(MAY_LAUNCH), extra: '<div class="m3st">'+m3Status()+'</div>'});
 }
 
-/* PICK DISCS / CHANGE DISCS: a disc image for each disc, and which one START GAME boots */
+/* PICK DISC / CHANGE DISC: the disc image, and FIND MY DISC (0.35), which looks for it while it isn't there. Under them the file's name, and over that what came
+   of the last pick or search (pickedUse, findLoop) while it's still so (saidCheck). A file that would have to be copied in is asked about here (farYes). No notes on
+   these buttons: a note stands where the messages do. */
+/* the longest texts that come there, and on the launcher: room is kept for them */
+const MAY_LAUNCH = ['NO SYMPHONY OF THE NIGHT DISC IN 20,000 FOLDERS (NOT ALL OF THEM). PICK IT IN ANDROID\'S FILE PICKER.'];
+const MAY_DISC = ['Castlevania - Symphony of the..k 1) [Copy 2].cue ONLY POINTS TO THE DISC. PICK THE .CHD OR THE .BIN. YOUR DISC IS AS IT WAS.',
+  'FOUND YOUR DISC ON THE SD CARD, IN Emulation/ROMs/PlayStation/Castlevania - Symphony of the Night (USA). AN .ISO HAS NO MUSIC. A .CHD, OR A .CUE WITH ITS .BIN, DOES.'];
+/* where the pointer goes when its button is gone, or dim for good: to BACK. FIND MY DISC is dim once the disc is there, COPY IT is gone once it's answered. While a pick or
+   a copy is under way the buttons only wait, and it stays where it is */
+function discsAt(e){ return e && (discsBusy() || !e.classList.contains('off')) ? e : document.querySelector('#s-discs [data-key="dback"]') || e; }
 function renderDiscs(){
-  const d = S.discs || [{},{}], it = [];
-  it.push({label: (d[0].name ? 'CHANGE' : 'PICK') + ' DISC', js:'pickDisc(0)', key:'pick0', note:'A .cue, .chd, .pbp or .iso of the USA disc (SLUS-00067).'});
-  it.push({label:'BACK', js:'back()', key:'dback'});
-  stdPage('s-discs', it, {line: [['DISC: '+(d[0].name || 'NOT CHOSEN'), d[0].ok ? 'c' : d[0].name ? 'r' : 'g']]});
+  const d = (S.discs || [{}])[0] || {}, busy = discsBusy(), name = 'DISC: '+(d.name || 'NOT CHOSEN');
+  if (pk.far) {
+    let room = 0; try { room = +App.copyRoom(); } catch(e) {}
+    stdPage('s-discs', [{label:'COPY IT' + (pk.far.size ? ' (' + mb(pk.far.size) + ')' : ''), js:'farYes()', key:'faryes', first: true}, {label:'NO', js:'farNo()', key:'farno'}],
+      {line: [[nm(pk.far.name) + ' IS WHERE THE APP CAN\'T PLAY FROM. COPY IT INTO ITS FOLDER?', 'y', 5],
+        [((S.storage ? '' : 'OR ALLOW FILE ACCESS AND PICK AGAIN: NO COPY IS NEEDED THEN. ') + (room > 0 ? mb(room) + ' FREE.' : '') + lacks(pk.far.name)).trim(), 'c', 5]]});
+    return;
+  }
+  const said = fd.on || S.copy ? [] : S.picking ? [['LOOKING AT WHAT YOU PICKED...', 'y']] : pk.msg ? [[pk.msg, pk.col, 6]] : d.out ? [['YOUR DISC IS ON THE SD CARD, WHICH IS OUT.', 'y']] : d.ok ? [] : fd.msg ? [[fd.msg, fd.col, 6]]
+    : [['THE USA DISC (SLUS-00067): .CHD, .CUE, .BIN, .ISO OR .PBP', 'c']];
+  stdPage('s-discs', [{label: (d.name ? 'CHANGE' : 'PICK') + ' DISC', js:'pickDisc()', key:'pick0', off: busy},
+    S.copy ? {label:'STOP COPYING', js:'App.copyStop()', key:'find'} : fd.on ? {label:'STOP LOOKING', js:'findNo()', key:'find'} : {label:'FIND MY DISC', js:'findAsk()', key:'find', off: busy || d.ok},
+    {label:'BACK', js:'back()', key:'dback'}],
+    {pre: discStatus(), room: tall(MAY_DISC) + tall([name]), line: said.concat([[name, d.ok ? 'c' : d.name ? 'r' : 'g']])});
 }
 
 /* what MODS has on, for its button's note */
@@ -417,7 +462,7 @@ function renderMods(){
   let m = '';
   m += hd('GAMESHARK CODES');
   m += extra.length ? extra.map(x =>
-      '<div class="row">'+T(cut(x.name,16))+'<span class="sp"></span>'
+      '<div class="row"><span class="lns">'+String(x.name).trim().split(/\s+/).map(w => T(w)).join('')+'</span>'
       + (x.removable ? chip('DEL', false, "App.removeMod('"+jsq(x.name)+"');setTimeout(refresh,40)", false, 'del-'+x.id) : '')
       + choice([['ON', x.on, modJs(x.id,true), 'on-'+x.id], ['OFF', !x.on, modJs(x.id,false), 'off-'+x.id]]) + '</div>').join('')
     : note('None yet. Add one below, or put them in mods.txt in the SotN folder.');
@@ -446,10 +491,10 @@ function renderSettings(){
   /* LINK (until 0.52 Xenogears Link ON / OFF and Layout THIS SCREEN / SECOND SCREEN): SECOND SCREEN, THIS SCREEN, OFF */
   const lk = !o.link ? 'OFF' : lay ? 'THIS SCREEN' : 'SECOND SCREEN';
   const ln = !o.link ? 'The game on its own.'
-    : lay ? 'Link over the game: the see-through arrow on the right edge, or LINK PANEL in the pause menu, slides it in and out.'
+    : lay ? 'The map is over the game. The arrow at the right edge slides it in and out.'
     : S.spanned ? (o.swapScreens ? 'The game and the map have traded halves of the Duo.' : 'The map is on the other half of the Duo.')
     : S.secondScreen ? (o.swapScreens ? 'The game is on the second display, the map on this one.' : 'The map is on the second display.')
-    : 'Span the app across both screens, or connect a second display, to see the map there.';
+    : 'To see the map, span the app over both screens or connect a second display.';
   it.push({label:'LINK', val: lk, js:'linkNext()', key:'link', note: ln});
   /* SWAP SCREENS only where there are two places to trade (0.3, as Xenogears Dual 0.58): a spanned Duo, a second display (the game
      moves there) or the map beside the game on this screen. In 0.1 and 0.2 it did nothing with a second display. */
@@ -459,9 +504,9 @@ function renderSettings(){
   it.push({label:'PICTURE', js:"go('s-picture')", key:'picture'});
   it.push({label:'CONTROLS', js:"go('s-controls')", key:'controls'});
   it.push({label:'CONTROLLER BUTTONS', js:"go('s-buttons')", key:'buttons'});
-  it.push({label:'SPELL BUTTONS', js:"go('s-spellkeys')", key:'spellkeys', note:'One button for each spell: hold the combo key and press it, and the spell\'s motion is put in for you. The map screen\'s SPELLS page casts them with a tap.'});
+  it.push({label:'SPELL BUTTONS', js:"go('s-spellkeys')", key:'spellkeys', note:'Cast each spell with the combo key and one button. No motion needed.'});
   const nr = hallRead().length;
-  it.push({label:'SIGNED RUNS', val: String(nr), js:"go('s-runs')", key:'runs', note: nr ? 'The end cards you signed and saved, newest first. You can clear them there.' : 'None yet. At an ending, sign THE END card on the map screen and SAVE it to keep it here.'});
+  it.push({label:'SIGNED RUNS', val: String(nr), js:"go('s-runs')", key:'runs', note: nr ? 'The end cards you signed and saved. You can clear them there.' : 'None yet. Sign THE END card on the map screen at an ending and SAVE it.'});
   it.push({label:'MODS', js:"go('s-mods')", key:'mods', note: modsSum()});
   it.push({label:'MEMORY CARD', js:"go('s-card')", key:'card'});
   it.push({label:'RETROACHIEVEMENTS', val: onoff((S.ra || {}).on), js:'openRa()', key:'ra'});
@@ -476,16 +521,16 @@ function linkNext(){ const o = S.opts;
   else { App.setBool('link', false); o.link = false; }
   setTimeout(refresh, 50); }
 function renderPicture(){
-  const o = S.opts;   /* 0.8: no BEZEL row: the borders do that job */
+  const o = S.opts, bd = o.borders === undefined ? 2 : o.borders;   /* 0.8: no BEZEL row: the borders do that job */
   stdPage('s-picture', [
-    {label:'WIDESCREEN', val: onoff(o.wide), js:"flip('wide')", key:'wide', note:'16:9 in play, and enemies appear and leave out of sight. Menus, the map and movies stay 4:3.'},
+    {label:'WIDESCREEN', val: onoff(o.wide), js:"flip('wide')", key:'wide', note:'Fills a 16:9 screen, and enemies come and go out of sight. Movies stay 4:3.'},
     {label:'WIDE ROOMS', val: o.wideFramed ? 'FRAMED' : 'OPEN', js:"flip('wideFramed')", key:'wroom', off: !o.wide, note: o.wideFramed
-      ? 'FRAMED, as on the DS: the view stops at each room\'s edge, and a room one screen wide gets borders. OPEN draws the next rooms past the edge instead.'
-      : 'OPEN: past a room\'s edge the next room is drawn. FRAMED stops the view at the room\'s edge, as on the DS.'},
-    {label:'BORDERS', val: o.wideGilded ? 'GILDED' : 'BLACK', js:"flip('wideGilded')", key:'wbord', off: !o.wide || !o.wideFramed, note: o.wideGilded
-      ? 'GILDED: the borders by a narrow room are framed in the gold filigree of the game\'s own HUD.'
-      : 'BLACK: the borders by a narrow room are plain black.'},
-    {label:'HIGH-RES 3D', val: onoff(o.hires), js:"flip('hires')", key:'hires', note:'High-res 3D applies the next time the game starts. It waits while Widescreen or an effect is on.'},
+      ? 'The view stops at a room\'s edge, as on the DS. Narrow rooms get borders.'
+      : 'Past a room\'s edge you see the next room.'},
+    /* 0.37: three, and beside movies too, so it is there with OPEN rooms as well */
+    {label:'BORDERS', val: ['BLACK', 'GILDED', 'GALLERY'][bd], js:"setInt('borders',"+(bd + 2) % 3+")", key:'wbord', off: !o.wide, note: (o.wideFramed ? 'Narrow rooms and movies get ' : 'Movies get ')
+      + ['plain black at both sides.', 'a thin bronze line, as on the game\'s HUD.', 'the Marble Gallery\'s wall at both sides.'][bd]},
+    {label:'HIGH-RES 3D', val: onoff(o.hires), js:"flip('hires')", key:'hires', note:'Takes effect at the next game start, but not with WIDESCREEN or EFFECTS on.'},
     {label:'SMOOTH PICTURE', val: onoff(o.smooth), js:"flip('smooth')", key:'smooth'},
     {label:'INTEGER SCALING', val: onoff(o.integer), js:"flip('integer')", key:'integer'},
     {label:'SCREEN LOOK', val: LOOKS[o.screen || 0], js:"setInt('screen',"+((o.screen || 0) + 1) % 4+")", key:'look', note:'An old screen\'s look, on both screens: LCD GRID, CRT CURVED or CRT FLAT.'},
@@ -493,7 +538,7 @@ function renderPicture(){
     {label:'MAP COLORS', val: o.mapDs ? 'DS STYLE' : 'ORIGINAL', js:"flip('mapDs')", key:'mapds', off: !o.link, note: o.mapDs
       ? 'As in the DS Castlevanias: red save rooms, blue warp rooms.'
       : 'As on this game\'s own map: red save rooms, orange warp rooms.'},
-    {label:'EFFECTS', val: fxCount(o), js:"go('s-effects')", key:'effects', note:'Light, water, shadows and mist, drawn over the game. If the game slows down, turn some off.'},
+    {label:'EFFECTS', val: fxCount(o), js:"go('s-effects')", key:'effects', note:'Light, water, shadows and mist. If the game slows down, turn some off.'},
     {label:'BACK', js:'back()', key:'pback'}]);
 }
 /* 0.21: the screen look (in PICTURE) and GameFx's four effects, on a page of their own. 0.22 to 0.25 kept the effects behind the dev
@@ -512,7 +557,7 @@ function renderEffects(){
 function renderControls(){
   const o = S.opts, modes = ['AUTO', 'ON', 'OFF'], nx = k => ((o[k] || 0) + 1) % 3, it = [];
   /* AUTO (the default, 0.49): the touch controls show only while no controller is connected; a handheld's own buttons count */
-  const tn = 'AUTO shows them only when no controller is connected. ' + (S.controller ? 'A controller is connected, so they are hidden.' : 'No controller now, so they show.');
+  const tn = 'AUTO shows them while no controller is connected. ' + (S.controller ? 'One is connected now.' : 'None is connected now.');
   it.push({label:'CONTROLLER', val: ['DIGITAL', 'ANALOG', 'DUALSHOCK'][o.padType || 0], js:"setInt('padType',"+nx('padType')+")", key:'pad'});
   it.push({label:'STICK MOVES D-PAD', val: onoff(o.stickDpad), js:"flip('stickDpad')", key:'sdp'});
   const sp = o.stickThreshold || 40, op = o.opacity || 55;
@@ -520,7 +565,7 @@ function renderControls(){
   it.push({label:'TOUCH CONTROLS', val: modes[o.touchMode || 0], js:"setInt('touchMode',"+nx('touchMode')+")", key:'touch', note: tn});
   it.push({label:'ON-SCREEN STICK', val: modes[o.stickMode || 0], js:"setInt('stickMode',"+nx('stickMode')+")", key:'stick', note: tn});
   it.push({label:'TOUCH OPACITY', val: op+'%', js:"setInt('opacity',"+(op >= 100 ? 15 : op + 5)+")", key:'op', note:'15% to 100%, 5 at a press.'});
-  it.push({label:'REWIND', val: onoff(o.rewind), js:"flip('rewind')", key:'rewind', note:'Hold its combo (L3 and X) or its hotkey to go back in time, up to about a minute and a half. Off, nothing is kept.'});
+  it.push({label:'REWIND', val: onoff(o.rewind), js:"flip('rewind')", key:'rewind', note:'Hold L3 and X, or its hotkey, to go back in time, up to about 90 seconds.'});
   it.push({label:'BACK', js:'back()', key:'cback'});
   stdPage('s-controls', it, {line: [['', 'g']]});
 }
@@ -543,11 +588,11 @@ function renderButtons(){
   const cells = bs.map(x => cell(x.name, x.key, w === x.bit, bgo(x.bit, w === x.bit), 'bind'+x.bit));
   const g = '<div class="kcol">' + cells.slice(0, 14).join('') + '</div><div class="kcol">' + cells.slice(14).join('')
     + '<div class="khd">'+T('HOTKEYS', 'y')+'</div>' + h.map(x => cell(x.name, x.key, w === 100 + x.i, hgo(x.i, w === 100 + x.i), 'hot'+x.i,
-        'A hotkey works while you play, in place of that button\'s PlayStation one.' + (/^quick/i.test(x.name) ? ' Quick save and load use a save of their own, not slots 1 to 4.'
-        : /^rewind/i.test(x.name) ? ' Hold it to go back; let go to play on from there.' : ''))).join('')
+        'Replaces the button\'s own function' + (/^quick/i.test(x.name) ? '. Uses its own save, not slots 1 to 4.'
+        : /^rewind/i.test(x.name) ? '. Hold it to go back, let go to play on.' : ' while you play.'))).join('')
     + '<div class="khd">'+T('COMBOS', 'y')+'</div>' + cb.map(x => cell(x.name, x.key, w === 201 + x.i, cgo(x.i, w === 201 + x.i), 'combo'+(x.i + 1),
-        x.i < 0 ? 'The button you hold for every combo. It still presses its own PlayStation button.'
-        : 'Hold '+ck+' and press the second button while you play.' + (/^save/i.test(x.name) ? ' Saves the first SAVE STATES card without asking.' : /^rewind/i.test(x.name) ? ' Hold both to go back.' : ''))).join('') + '</div>';
+        x.i < 0 ? 'The button you hold for every combo. In the game it still works as usual.'
+        : 'In the game, hold '+ck+' and press this.' + (/^save/i.test(x.name) ? ' Saves to slot 1 without asking.' : /^rewind/i.test(x.name) ? ' Hold both to go back.' : ''))).join('') + '</div>';
   const waiting = w >= 200 ? (cb.find(x => 201 + x.i === w) || {}).name : w >= 100 ? (h.find(x => 100 + x.i === w) || {}).name : (b.find(x => x.bit === w) || {}).name;
   /* a cell: the longest name and 14 letters of keys, with its padding, gap and frame (16 game pixels) */
   const bw = (Math.max(8, ...b.map(x => x.name.length), ...h.map(x => x.name.length), ...cb.map(x => x.name.length)) + 14) * 8 + 16;
@@ -587,7 +632,7 @@ function renderSpellKeys(){
   const g = '<div class="kcol">' + sp.map(cell).join('') + '</div>';
   const waiting = w >= 200 ? (sp.find(x => 201 + x.i === w) || {}).name : null;
   const bw = (Math.max(...sp.map(x => x.name.length), 8) + 14) * 8 + 16;
-  stdPage('s-spellkeys', [], {raw: g, cols: 1, bw: bw, title: 'SPELL BUTTONS',
+  stdPage('s-spellkeys', [], {raw: g, cols: 1, bw: bw, title: 'SPELL BUTTONS', room: 2,
     bar: [{label:'BACK', js:'back()', key:'skback'}],
     line: [['HOLD ' + ck.toUpperCase() + ' AND PRESS ONE TO CAST. THE GAME TAKES THE MP.', 'c']],
     msg: w >= 200 && waiting ? [['PRESS THE BUTTON FOR ' + waiting.toUpperCase() + '. BACK CANCELS.', 'y']] : S.bindMsg && cur() === 's-spellkeys' ? [[S.bindMsg.toUpperCase() + '.', 'y']] : null});
@@ -600,21 +645,22 @@ function renderCard(){
   if (sv.length > 3) ln.push(['AND ' + (sv.length - 3) + ' MORE', 'g']);
   stdPage('s-card', [
     {label: fmtArm ? 'SURE?' : 'FORMAT', js: fmtArm ? 'disarm();App.formatCard()' : "arm('fmt')", key:'fmt', warn: fmtArm, note:'Keeps the old card in saves/backup.'},
-    {label:'IMPORT CARD', js:'pickCard()', key:'imp', note:'Takes .srm .mcr .mcd and .gme cards, and keeps the old card in saves/backup. Do it before START GAME, or reset the game after.'},
-    {label:'EXPORT CARD', js:'App.exportCard()', key:'expc', off: !cd.exists, note:'Saves a copy as saves/export/SotN-(date).srm, for RetroArch, DuckStation or a backup.'},
-    {label:'BACK', js:'back()', key:'cdback'}], {line: ln, msg: fmtArm ? [['PRESS AGAIN TO FORMAT THE CARD. THE OLD ONE GOES TO SAVES/BACKUP.', 'y']] : null});
+    {label:'IMPORT CARD', js:'pickCard()', key:'imp', note:'Takes .srm, .mcr, .mcd and .gme cards. Your old card goes to saves/backup. If a game is running, reset it after.'},
+    {label:'EXPORT CARD', js:'App.exportCard()', key:'expc', off: !cd.exists, note:'Puts a copy in saves/export, for RetroArch, DuckStation or a backup.'},
+    {label:'BACK', js:'back()', key:'cdback'}], {room: Math.max(3, ln.reduce((n, l) => n + tall([l[0]]), 0)), line: ln, msg: fmtArm ? [['PRESS AGAIN TO FORMAT THE CARD. THE OLD ONE GOES TO SAVES/BACKUP.', 'y']] : null});
 }
 function renderSystem(){
   const o = S.opts, bios = S.bios || [];
   stdPage('s-system', [
-    {label:'SHOW LAUNCHER AT START', val: onoff(o.showAtStart), js:"flip('showAtStart')", key:'sas', note: o.showAtStart ? '' : 'The game starts straight away. QUIT TO TITLE in the pause menu comes back here.'},
-    {label:'REMEMBER MY PLACE', val: onoff(o.resume), js:"flip('resume')", key:'res', note: o.resume ? 'Leaving the game remembers where you were, and so does a quiet save every 5 minutes while you play. CONTINUE picks it up.' : 'Off: START GAME always boots the disc.'},
-    {label:'BIOS', val: bios.length ? cut(bios[0], 16) : 'BUILT-IN', js:'pickBios()', key:'bios', note:'Press to add a 512 KB PlayStation BIOS file.'},
+    {label:'SHOW LAUNCHER AT START', val: onoff(o.showAtStart), js:"flip('showAtStart')", key:'sas', note: o.showAtStart ? '' : 'The game starts straight away. QUIT TO TITLE brings you back here.'},
+    {label:'REMEMBER MY PLACE', val: onoff(o.resume), js:"flip('resume')", key:'res', note: o.resume ? 'Your place is saved when you leave and every 5 minutes, for CONTINUE.' : 'Off: START GAME always boots the disc.'},
+    {label:'BIOS', val: bios.length ? cut(bios[0], 16) : 'BUILT-IN', js:'pickBios()', key:'bios', note: bios.length
+      ? 'Press to add a 512 KB PlayStation BIOS file.' : 'One is built in, so no file is needed. Press to add your own 512 KB BIOS.'},
     {label:'BUILT-IN BIOS ONLY', val: onoff(o.hleBios), js:"flip('hleBios')", key:'hle'},
     {label:'MUTE SOUND', val: onoff(o.muted), js:"flip('muted')", key:'mute'},
     !S.running ? {label:'APP TOUR', js:'tourAgain()', key:'apptour', note:'Shows what each button on the launcher does.'}
       : mapUp() ? {label:'MAP SCREEN TOUR', js:'mapTour()', key:'maptour', note:'Goes back to the game and shows what is on the map screen.'} : null,
-    {label:'LICENCES', js:"go('s-lics')", key:'lics', note:'This app is free software under the AGPL-3.0, with no warranty. The credits and every licence are here.'},
+    {label:'LICENCES', js:"go('s-lics')", key:'lics', note:'Free software (AGPL-3.0), no warranty. The credits and all licences.'},
     {label:'BACK', js:'back()', key:'syback'}].filter(Boolean), {line: [['FILES: ' + (S.folder || ''), 'g']]});
 }
 
@@ -631,7 +677,7 @@ const LICS = [
   {b:'OTHER PARTS', t:'OTHERS', f:'others.txt', n:'rcheevos, libchdr, Zstandard, miniz, LZMA SDK, dr_flac, libretro and Android.'}];
 let licAt = 0, licShown = -1;
 function renderLics(){
-  stdPage('s-lics', LICS.map((l, i) => ({label: l.b, js:'openLic('+i+')', key:'lic'+i, note: l.n})).concat([{label:'BACK', js:'back()', key:'lcback'}]), {title:'LICENCES'});
+  stdPage('s-lics', LICS.map((l, i) => ({label: l.b, js:'openLic('+i+')', key:'lic'+i, note: l.n})).concat([{label:'BACK', js:'back()', key:'lcback'}]), {title:'LICENCES', room: 3});
 }
 function openLic(i){ licAt = i; licShown = -1; go('s-lic'); }
 function renderLic(){
@@ -789,7 +835,7 @@ function raLines(){
     else if (r.gameErr) a.push(['No achievements this game: ' + r.gameErr, 'r']);
     a.push(['Softcore only. Your name, unlocks and the game you play go to retroachievements.org.', 'c']);
   } else a.push(['Off: nothing is sent to retroachievements.org.', 'c']);
-  a.push(['Achievements from RetroAchievements.org through rcheevos, MIT licence. This app isn\'t affiliated with RetroAchievements.org.', 'g']);
+  a.push(['Achievements by RetroAchievements.org through rcheevos (MIT licence). This app isn\'t affiliated with them.', 'g']);
   return a;
 }
 function raFlip(){ const on = !(S.ra || {}).on; App.raOn(on); if (on) rh.done = {}; setTimeout(refresh, 80); }
@@ -827,7 +873,7 @@ function renderAch(){
   let top = '<div class="top">'+chip('<', false, 'back()', false, 'achback') + (ach && pic(ach.icon) ? '<img class="aicon" src="'+pic(ach.icon)+'" alt="">' : '')
      + '<div class="big">'+T('ACHIEVEMENTS','y')+'</div></div>';
   if (ach) top += '<div class="asum">' + wrapC(ach.title + ': ' + ach.unlocked + ' of ' + ach.total + ' unlocked, ' + ach.points + ' of '
-     + ach.pointsTotal + ' points, softcore', Math.floor((remW() - 12) / 8), 2).map(l => '<div class="row" style="min-height:10rem">'+T(l, 'c')+'</div>').join('') + '</div>';
+     + ach.pointsTotal + ' points, softcore', Math.floor((remW() - 12) / 8)).map(l => '<div class="row" style="min-height:10rem">'+T(l, 'c')+'</div>').join('') + '</div>';
   let m = '';
   if (n) {
     const count = {}; ach.list.forEach(a => { count[a.b] = (count[a.b] || 0) + 1; });
@@ -835,7 +881,7 @@ function renderAch(){
     ach.list.forEach(function(a, i){
       if (!i || a.b !== ach.list[i-1].b) { g++; m += '<div class="ahd">'+T(BUCKETS[a.b] || 'OTHER', 'c')+T(String(count[a.b]), 'g')+'</div>'; }
       const won = a.time > 0, pts = (+a.pts || 0) + (a.pts === 1 ? ' POINT' : ' POINTS');
-      const tl = wrapC(a.title, ACH_C - pts.length - 1, 2), dl = wrapC(a.desc, ACH_C, 3);
+      const tl = wrapC(a.title, ACH_C - pts.length - 1), dl = wrapC(a.desc, ACH_C);   /* whole (0.39): the page scrolls */
       let t = tl.map((l, k) => '<div class="ln">'+T(l, won ? 'y' : 'w')+(k === 0 ? '<span class="sp"></span>'+T(pts, 'c') : '')+'</div>').join('');
       t += dl.map(l => '<div class="ln">'+T(l, 'w')+'</div>').join('');
       /* the status words, wrapped as one line of parts */
@@ -884,6 +930,7 @@ function raHashCheck(){
 window.raHashNow = function(){ load(); raHashCheck(); };
 async function raHashRun(slot, key){
   rh.busy = true; rh.done[key] = true;
+  const path = ((S.discs||[])[slot]||{}).path;
   try {
     const h = await RH.psx(async (off, len) => {
       const b = App.raDiscRead(slot, off, len);
@@ -892,17 +939,21 @@ async function raHashRun(slot, key){
     }, +App.raDiscSize(slot));
     App.raHashDone(slot, key, h);   /* the app keeps it and refreshes this page */
   } catch(e) {
-    App.raHashFailed(slot, key, String(e && e.message || e));
+    if (await discGone(slot, path)) delete rh.done[key];   /* read when its card is back (0.35) */
+    else App.raHashFailed(slot, key, String(e && e.message || e));
   }
   rh.busy = false;
   setTimeout(raHashCheck, 0);   /* the other disc */
 }
 
-/* ---------------- file picker (discs, BIOS and memory cards only) ---------------- */
-function pickDisc(i){ pickMode = 'disc'; pickSlot = i; openPicker(localStorage.discDir || ''); }
-function pickBios(){ pickMode = 'bios'; openPicker(localStorage.biosDir || ''); }
-function pickCard(){ pickMode = 'card'; openPicker(localStorage.cardDir || ''); }
-function openPicker(dir){ if (!S.storage) { App.requestStorage(); return; } listDir(dir); go('s-files'); }
+/* ---------------- choosing files (0.35, Koudelka Dual 0.17's way) ----------------
+   PICK DISC, BIOS and IMPORT CARD open Android's own file picker (FilePick.java), which reaches an SD card, a USB drive and whatever else the device has. To 0.34 they
+   opened the list below, which began at the device's own storage and couldn't leave it. A picked disc waits in the app's state until this page takes it (pickedCheck),
+   so it isn't lost when Android closed the app meanwhile; the app reads a BIOS or a card itself. The list is for a device that has no picker (pickOwn). */
+function pickDisc(){ if (discsBusy()) return; pkSay(''); fd.msg = ''; render(); App.pickFile('disc'); }
+function pickBios(){ App.pickFile('bios'); }
+function pickCard(){ App.pickFile('card'); }
+window.pickOwn = function(kind){ pickMode = kind; listDir(localStorage[kind + 'Dir'] || ''); go('s-files'); };
 function listDir(p){
   let r; try { r = JSON.parse(App.listDir(p)); } catch(e){ r = {entries:[]}; }
   cwd = r.path || ''; parentDir = r.parent || '';
@@ -910,9 +961,9 @@ function listDir(p){
 }
 function openDir(p){ listDir(p); render(); const s = document.querySelector('#s-files .scroll>.in'); if (s) s.scrollTop = 0; document.activeElement && document.activeElement.blur && document.activeElement.blur(); setTimeout(focusFirst, 0); }
 function renderFiles(){
-  const size = n => n > 1e9 ? (n/1e9).toFixed(1)+'GB' : n > 1e6 ? Math.round(n/1e6)+'MB' : Math.round(n/1e3)+'KB';
-  let m = '<div class="row">'+T(cut(cwd, 34), 'g')+'</div><div class="sep"></div><div class="files">';
-  m += fileItems.length ? fileItems.map((e,i) => '<div class="row">'+nav(T(cut((e.dir?'> ':'')+e.name, 28), e.dir?'c':'w'), 'pickFile('+i+')', '', 'f'+i)+'<span class="sp"></span>'+(e.dir?'':T(size(e.size),'g'))+'</div>').join('')
+  const size = n => mb(n).replace(' ', '');
+  let m = '<div class="row">'+T(mid(cwd || 'STORAGES', lineLen() - 4), 'g')+'</div><div class="sep"></div><div class="files">';
+  m += fileItems.length ? fileItems.map((e,i) => '<div class="row">'+nav(T(mid((e.dir?'> ':'')+e.name, lineLen() - 10), e.dir?'c':'w'), 'pickFile('+i+')', '', 'f'+i)+'<span class="sp"></span>'+(e.dir?'':T(size(e.size),'g'))+'</div>').join('')
       : note(pickMode === 'bios' ? 'No 512 KB BIOS files here.' : pickMode === 'card' ? 'No memory card files here.' : 'No disc images here.');
   m += '</div>';
   $('s-files').innerHTML = '<div class="top">'+chip('<', false, 'back()', false, 'fback')+'<div class="big">'+T(pickMode==='bios'?'BIOS':pickMode==='card'?'MEMORY CARD':'DISC','y')+'</div><span class="sp"></span>'+chip('UP', false, 'up()', !parentDir, 'up')+'</div>' + win(m, 'scroll');
@@ -923,8 +974,155 @@ function pickFile(i){
   if (e.dir) { openDir(e.path); return; }
   if (pickMode === 'card') { localStorage.cardDir = cwd; App.importCard(e.path); back(); return; }
   if (pickMode === 'bios') { localStorage.biosDir = cwd; App.toast(App.importBios(e.path) ? 'BIOS added' : 'That isn\u2019t a 512 KB BIOS file'); }
-  else { localStorage.discDir = cwd; App.setDisc(pickSlot, e.path); }
+  else { localStorage.discDir = cwd; let f = e; try { f = JSON.parse(App.discAt(e.path)); } catch(x) {} pickedUse({files: [f]}); }
   back();
+}
+function mb(n){ return n > 1e9 ? (n/1e9).toFixed(1)+' GB' : n > 1e6 ? Math.round(n/1e6)+' MB' : Math.round(n/1e3)+' KB'; }
+/* a file's name, a long one without its middle; an error's first sentence, as the menu writes it */
+function nm(s){ return mid(s, 48); }
+function mid(s, n){ s = String(s); const e = Math.round(n / 3); return s.length <= n ? s : s.slice(0, n - e - 2).trimEnd()+'..'+s.slice(-e).trimStart(); }
+function why1(s){ return cut(String(s).replace(/(\. |; |, which ).*$/, '.').replace(/([^.!?])$/, '$1.').toUpperCase(), 120); }
+
+/* The wrong-disc guard (0.35, Dual Playbook 05): a picked file is looked at before it's chosen. A disc's own ID is the name of the program SYSTEM.CNF boots (rahash.js,
+   RH.id). The app starts only the USA disc (psxlink.c, loadGame), so any other is not chosen, and the line says what it is; nor is a file that can't be read. Kinds of
+   file this page can't look into (.pbp, .ecm, .m3u and a .chd that is UNREAD) go through. A file with no path, where Android lets the app read only through its picker,
+   is copied in if the player says so. */
+const DISC_ID = 'SLUS00067';
+const READS = /\.(chd|bin|img|iso|cue)$/i, KINDS = /\.(chd|cue|pbp|m3u|iso|bin|img|ccd|ecm)$/i, POINTS = /\.(cue|m3u|ccd)$/i, PACKED = /\.(zip|7z|rar)$/i, SHUT = /\.(pbp|ecm)$/i;
+/* What the game goes without in a kind of file (tried on the emulator for 0.35). An .iso keeps 2048 bytes of a sector's 2352, and the music and the films' sound are in the rest; track 1's
+   .bin alone has them. A .pbp or an .ecm plays, but these pages can't read it; the map and the art stay when another file gave them before */
+function lacks(n){ return /\.iso$/i.test(n) ? ' AN .ISO HAS NO MUSIC. A .CHD, OR A .CUE WITH ITS .BIN, DOES.' : SHUT.test(n) ? (ART.map ? '' : ' THE MAP, THE MENU ART AND') + ' RETROACHIEVEMENTS NEED A .CHD OR A .BIN.' : ''; }
+/* busy: a pick is being looked at. msg: what came of it, and of: the disc as it was when that was said. run: bumped by the next one. n: the last pick taken from the
+   app. far: a file to ask about copying */
+const pk = {busy: false, msg: '', col: 'c', of: '', run: 0, n: 0, far: null};
+function pkSay(m, col){ pk.msg = m || ''; pk.col = col || 'c'; pk.of = discsNow(); }
+/* It's said only while it's still so: until the page is left (what ends while the player is on another page is said at the next visit), and until the disc comes or goes */
+function discsNow(){ return (S.discs||[]).map(d => d ? (d.path || '') + (d.ok ? '+' : '-') : '').join('|'); }
+function saidCheck(){ const d = discsNow(); if (pk.msg && !pk.busy && pk.of !== d) pkSay(''); if (fd.msg && fd.of !== d) fd.msg = ''; }
+function discsLeft(){ if (!pk.busy && !pk.far) pkSay(''); }
+function discsBusy(){ return pk.busy || !!S.picking || !!S.copy; }
+/* a .chd that chd.js can't read and the emulator's libchdr can: an older version (1 to 4; any other number is a broken file), or one of the rarer kinds of compression */
+const UNREAD = /^Only version 5 CHD.* version [1-4]\)|^This CHD stores data with/;
+/* {id: a disc's own ID}, {err: why it can't be read}, or {blind: true}: a kind this page can't look into and the emulator can */
+async function discId(e){
+  if (!READS.test(e.name)) return {blind: true};
+  try {
+    await new Promise(r => setTimeout(r, 0));
+    const size = +App.pickSize(e.path);
+    if (!(size > 0)) throw new Error('The file can\'t be opened.');
+    return {id: await RH.id(async (off, len) => { const b = App.pickRead(e.path, off, len); if (b.slice(0,4) === 'ERR:') throw new Error(b.slice(4)); return m3B64(b); }, size)};
+  } catch(x) { const m = String(x && x.message || x); return UNREAD.test(m) ? {blind: true} : {err: m}; }
+  finally { try { App.pickDone(); } catch(x) {} }
+}
+/* the app has a pick for this page: from the picker, or a copy that's done. Not over a game: it waits for the launcher */
+function pickedCheck(){
+  const p = S.picked; if (!p || p.n === pk.n || S.running) return;
+  pk.n = p.n; App.pickedTaken(p.n);
+  if (cur() !== 's-discs') { stack = ['s-launch', 's-discs']; show('s-discs'); }
+  pickedUse(p);
+}
+async function pickedUse(p){
+  const run = ++pk.run, all = p.files || [], e = all.find(x => KINDS.test(x.name)) || all[0], kept = ((S.discs||[])[0]||{}).ok ? ' YOUR DISC IS AS IT WAS.' : '';
+  /* not chosen, and why; a copy that's of no use goes again */
+  const no = m => { pk.busy = false; if (p.copied && e) App.copyDrop(e.path); load(); pkSay(m + kept, 'r'); refresh(); };
+  findEnd(); fd.msg = ''; pk.far = null;
+  if (!e) return no(!p.err ? 'WHAT YOU PICKED CAN\'T BE OPENED.' : p.err === 'STOPPED.' ? 'THE COPY WAS STOPPED.' : 'NOT COPIED: ' + p.err);
+  const name = nm(e.name);
+  if (PACKED.test(e.name)) return no(name + ' IS PACKED. UNPACK IT FIRST.');
+  if (!KINDS.test(e.name)) return no(name + ' IS NOT A DISC IMAGE (.CHD, .CUE, .BIN, .ISO, .IMG OR .PBP).');
+  if (!e.path) {   /* the file that a .cue, .m3u or .ccd points to can't be found without a path: it has to be picked itself */
+    if (POINTS.test(e.name)) return no(name + ' ONLY POINTS TO THE DISC. PICK THE .CHD OR THE .BIN.');
+    pk.far = e; pkSay(''); refresh(); refocus('faryes'); return;
+  }
+  pk.busy = true; pkSay('LOOKING AT ' + name + '...', 'y'); render();
+  const r = await discId(e); if (run !== pk.run) return;
+  if (r.err) return no('NOT CHOSEN: ' + why1(r.err));
+  if (!r.blind && r.id !== DISC_ID) return no('THAT DISC IS ' + cut(r.id, 24) + '. THE APP PLAYS ONLY SYMPHONY OF THE NIGHT (USA), ' + DISC_ID + '.');
+  App.setDisc(0, e.path); load(); pk.busy = false;
+  pkSay((r.blind ? 'CHOSEN. THE APP CAN\'T LOOK INTO THIS KIND OF FILE FIRST.' : 'THIS IS SYMPHONY OF THE NIGHT (USA). READY TO PLAY.') + lacks(e.name), 'c');
+  refresh();
+}
+function farYes(){ const f = pk.far; pk.far = null; if (!f) return; pkSay(''); App.copyPicked(JSON.stringify([f])); refresh(); refocus('find'); }
+function farNo(){ pk.far = null; pkSay('NOT COPIED, SO NOT CHOSEN.', 'g'); render(); refocus('pick0'); }
+/* a copy under way: S.copy is {name, at, of, done, total}, asked for anew while it lasts */
+let copying = false;
+function copyCheck(){ if (S.copy && !copying) copyLoop(); }
+async function copyLoop(){
+  copying = true;
+  for (;;) { await new Promise(r => setTimeout(r, 300)); let c = ''; try { c = App.copyState(); } catch(e) {} if (!c) break; S.copy = JSON.parse(c); copyShow(); }
+  copying = false; if (S.copy) refresh();
+}
+function copyStatus(){ const c = S.copy; return !c ? '' : lines([['COPYING ' + nm(c.name), 'y'],
+  [(c.total ? Math.floor(c.done * 100 / c.total) + '%, ' + mb(c.done) + ' OF ' + mb(c.total) : mb(c.done)), 'c']]); }
+function copyShow(){ const h = copyStatus(); document.querySelectorAll('.cpst').forEach(e => { e.innerHTML = h; }); }
+
+/* ---------------- finding the disc (0.35, Koudelka Dual 0.17's way) ----------------
+   The app goes through the device's storage and every card (DiscFinder.java), by itself while the disc isn't there and at FIND MY DISC, and hands over what may be it, a
+   folder at a time and the likeliest first. Here each file's own ID is read before it's chosen, and only while none is there: what the player picked stays. One that
+   can't be looked into is taken when its name or its folder's says Symphony of the Night. After an .iso (no music) or one of those (no map) the search goes on, and a file
+   that has everything takes that one's place. It ends when it has one of those, when there's nowhere left to look, when a file is picked or when a game starts.
+   While the card with the disc is out, the search by itself takes only a file of the same name, the disc moved to another card or to the device: any other is another
+   copy, perhaps not patched as the card's is, and the card's would be forgotten. FIND MY DISC takes any. */
+/* n: the app's number of the search this page is on or was. dirs: folders looked through. msg: what came of it, for the launcher while no disc is there; of: as pk's */
+const fd = {on: false, n: 0, run: 0, dirs: 0, at: 0, msg: '', col: 'c', of: ''};
+/* it's there: put back since the page was drawn */
+const ALL_THERE = 'YOUR DISC IS THERE.';
+/* a name that says another country's: this page can't look into a .pbp, and the app doesn't start those */
+const ABROAD = /(^|[^a-z0-9])(japan|jpn?|europe|eur?|pal|asia|france|germany|spain|italy|ntsc-?j)([^a-z0-9]|$)/i;
+function findAsk(){ fd.at = performance.now(); fd.msg = ''; pkSay(''); load();
+  if (((S.discs||[])[0]||{}).ok) { pkSay(ALL_THERE); refresh(); return; }
+  App.findDiscs(); }
+function findNo(){ if (performance.now() - fd.at < TAP_MS) return; const n = fd.dirs; findEnd(); pkSay('STOPPED AFTER ' + folders(n) + '.', 'g'); refresh(); }   /* a double tap on FIND MY DISC isn't STOP */
+function findEnd(){ fd.run++; fd.on = false; try { App.findStop(); } catch(e) {} }
+function findCheck(){ if (S.find && S.find.n !== fd.n) findLoop(S.find); }
+function folders(n){ return cm(n) + (n === 1 ? ' FOLDER' : ' FOLDERS'); }
+function findStatus(){ return fd.on ? lines([['LOOKING FOR YOUR DISC: ' + folders(fd.dirs), 'y']]) : ''; }
+function findShow(){ const h = findStatus(); document.querySelectorAll('.fdst').forEach(e => { e.innerHTML = h; }); }
+function discStatus(){ return '<div class="fdst">'+findStatus()+'</div><div class="cpst">'+copyStatus()+'</div>'; }
+async function findLoop(f){
+  const run = ++fd.run, other = [], bad = [], ok = () => !!((S.discs||[])[0]||{}).ok, was = (S.discs||[])[0] || {}, stem = n => String(n || '').replace(/\.[^.]*$/, '').toLowerCase(),
+    keep = !f.asked && was.out ? stem(was.name) : ''; let r = {}, got = null;
+  fd.n = f.n; fd.on = true; fd.dirs = 0; fd.msg = ''; fd.at = performance.now();
+  while (!r.over) {
+    if (ok() && !got) { try { App.findStop(); } catch(e) {} break; }   /* it's back where it was: moved back, or its card came in */
+    try { r = JSON.parse(App.findTake(f.n)); } catch(e) { r = {over: true, off: true}; }
+    if (r.off) { fd.on = false; refresh(); return; }   /* a game started, or the app called it off */
+    fd.dirs = r.dirs || 0; findShow();
+    for (const g of r.groups || []) {
+      let best = null;
+      for (const e of g) {
+        const x = await discId(e); if (run !== fd.run) return;
+        if (x.blind ? !e.named || ABROAD.test(e.name) : x.id !== DISC_ID) { if (e.named) (x.err ? bad : other).push([e.name, x.id || x.err || '']); continue; }
+        if (keep && stem(e.name) !== keep) continue;
+        const less = x.blind ? 2 : /\.iso$/i.test(e.name) ? 1 : 0;   /* 0: everything works, 1: no music, 2: no map */
+        if (!best || less < best.less) best = {path: e.path, where: e.where || '', less: less};
+        if (!less) break;
+      }
+      if (best && (!ok() || got && best.less < got.less)) { App.setDisc(0, best.path); got = best; refresh(); if (run !== fd.run) return; }
+      if (got && !got.less) { try { App.findStop(); } catch(e) {} r = {over: true}; break; }
+    }
+    if (!r.over && !(r.groups||[]).length) await new Promise(z => setTimeout(z, 250));
+    if (run !== fd.run) return;
+  }
+  fd.on = false; load();
+  if (!ok()) got = null;   /* what it found went out again with its card: the app is asked, since the page can be on another screen, which isn't told of cards */
+  let m = '', col = 'c'; const out = !!((S.discs||[])[0]||{}).out;
+  /* the folder as the player knows it, "ROMs/psx" or "SD card, ROMs/psx" (DocPath.say): " on the SD card, in ROMs/psx" */
+  const w = got ? got.where : '', card = /^SD card/.test(w), dir = w.replace(/^SD card(, )?/, '');
+  const say = (a, b, c, d) => a + (card ? b : '') + (d ? (card ? ',' : '') + c + d : '');
+  if (got) m = say('FOUND YOUR DISC', ' ON THE SD CARD', ' IN ', cut(dir, 70)) + '.' + lacks(got.path);
+  else if (ok()) m = ALL_THERE;
+  else if (!keep) {   /* with the card out both pages say so, and that's what matters */
+    col = 'y';
+    if (other.length) m = 'FOUND SYMPHONY OF THE NIGHT, BUT NOT THE USA DISC: ' + nm(other[0][0]) + (other[0][1] ? ' IS ' + cut(other[0][1], 24) : '') + '.';
+    else if (bad.length) m = nm(bad[0][0]) + ' CAN\'T BE READ: ' + why1(bad[0][1]);
+    else if (r.packed) m = nm(r.packed) + ' IS PACKED. UNPACK IT, THEN PRESS FIND MY DISC.';
+    else m = 'NO ' + (out ? 'OTHER ' : '') + 'SYMPHONY OF THE NIGHT DISC IN ' + folders(fd.dirs) + (r.cut ? ' (NOT ALL OF THEM)' : '') + '. ' + (out ? 'PUT THE SD CARD BACK, OR ' : '') + 'PICK IT IN ANDROID\'S FILE PICKER.';
+  }
+  fd.msg = m; fd.col = col; fd.of = discsNow();
+  if (m && (f.asked || cur() === 's-discs')) pkSay(m, col);
+  if (got && cur() !== 's-discs') App.toast(say('Found your disc', ' on the SD card', ' in ', dir));   /* the launcher's line has nothing to say of a disc that's there */
+  refresh();
 }
 
 /* ---------------- small actions: switches, numbers, fast forward, the big button ---------------- */
@@ -935,17 +1133,28 @@ function toggleFF(){ S.fastForward = !S.fastForward; App.setFastForward(S.fastFo
    isn't chosen */
 function primary(){ const d = S.discs || [{},{}], r = S.resume;
   if (S.running) App.resume();
-  else if (r) { if ((d[r.disc]||{}).ok) App.continueGame(); else go('s-discs'); }
-  else if ((d[S.bootDisc||0]||{}).ok) App.start(); else go('s-discs'); }
+  else if (r && (d[r.disc]||{}).ok) App.continueGame();
+  else if (!r && (d[S.bootDisc||0]||{}).ok) App.start();
+  else if (cur() !== 's-discs') go('s-discs'); }   /* once: each more press put the page on top of itself again (until 0.34) */
 
 /* ---------------- the game's own art, from the player's disc (sotnart.js) ----------------
    The first time a disc is chosen (or a different one), the menu reads the font, the title logo and the title backdrop off it and keeps
    them. Nothing of the game's is in the app: before a disc there is a plain font, the name in letters and no backdrop. */
 let artTried = '';
+/* A read of the disc failed: is that its card, gone out (0.35)? The app knows it within a second or so of the first read that fails. Then nothing is wrong with the disc, and what was being
+   read (the art, the hash) is read anew by itself once the disc is there again */
+async function discGone(slot, path){
+  for (let k = 0; k < 5 && ((S.discs||[])[slot]||{}).card; k++) {
+    if (k) await new Promise(r => setTimeout(r, 500));
+    load(); const d = (S.discs||[])[slot] || {}; if (!d.ok || d.path !== path) return true;
+  }
+  return false;
+}
 function artCheck(){
   const d = (S.discs||[])[0];
   if (!d || !d.ok || ART.busy || !window.RH) return;
   const size = +App.disc1Size(), key = d.name + '|' + size;
+  if (size && ART.for === key) ART.err = '';   /* its art is here: what went wrong was with another file (0.35) */
   if (!size || ART.for === key || artTried === key) return;
   artTried = key;
   ART.build(async (off, len) => {
@@ -953,9 +1162,11 @@ function artCheck(){
     const b = App.disc1Read(off, len);
     if (b.slice(0,4) === 'ERR:') throw new Error(b.slice(4));
     return m3B64(b);
-  }, size, d.name).then(ok => {
-    if (ok) { fontBuild(ART.font); if (window.SScene) SScene.refresh(); setTimeout(render, 80); }
-    else render();
+  }, size, d.name).then(async ok => {
+    if (ok) { fontBuild(ART.font); if (window.SScene) SScene.refresh(); bordersOut(); setTimeout(render, 80); return; }
+    const err = SHUT.test(d.name) ? (ART.map ? '' : 'THE MAP AND THE MENU ART NEED A .CHD OR A .BIN') : ART.err; ART.err = '';
+    if (await discGone(0, d.path)) { if (artTried === key) artTried = ''; artCheck(); } else if (artTried === key) ART.err = err;   /* artCheck: it can be back already */
+    render();
   });
   render();
 }
@@ -1083,11 +1294,12 @@ function tourSteps(){
   const o = S.opts, d = (S.discs || [])[0] || {}, r = S.resume, l = [], has = k => !!document.querySelector('#s-launch [data-key="'+k+'"]');
   const disc = w => l.push(['discs', d.name ? 'CHANGE DISC' : 'PICK DISC', w, 'discs']);
   l.push(['welcome', 'WELCOME', 'This app plays your own copy of Symphony of the Night. A separate map screen shows the castle map and lets you cast spells with a tap. Here is what the buttons do.', null]);
-  if (has('allow')) l.push(['allow', 'ALLOW FILE ACCESS', 'Lets the app read your disc image. After the tour, press this button first' + (S.allowIn ? '. It opens Android\'s settings: choose Permissions there, then ' + S.allowIn + ', and allow it.'
+  if (has('allow')) l.push(['allow', 'ALLOW FILE ACCESS', 'Lets the app find and read your disc image. After the tour, press this button first' + (S.allowIn ? '. It opens Android\'s settings: choose Permissions there, then ' + S.allowIn + ', and allow it.'
     : ', and choose Allow when Android asks.'), 'allow']);
   /* the disc comes first while there's something to do about it */
-  if (!d.name) disc('Lets you choose the disc image of your own USA copy of the game: a .chd file, or a .cue file with its .bin files. START GAME lights up after that.');
-  else if (!d.ok) disc('The disc image you chose is no longer where it was. Choose it again here.');
+  if (!d.name) disc('The app looks for your own USA disc image by itself, on an SD card too. If it finds none, choose one here: a .chd file, or a .cue file with its .bin files. START GAME lights up after that.');
+  else if (d.out) disc('Your disc image is on an SD card that isn\'t in. Put the card back, or choose another disc image here.');
+  else if (!d.ok) disc('The disc image you chose is no longer where it was. The app looks for it by itself. You can also choose it again here.');
   if (has('cont')) l.push(['cont', 'CONTINUE', o.resume === false ? 'Takes you back to the last place the app saved. REMEMBER MY PLACE is off, so your place is no longer saved when you leave. You can turn it on in SETTINGS, under SYSTEM.'
     : 'Takes you back to where you left off. The app saves your place when you leave the game, and every 5 minutes while you play.', 'cont']);
   l.push(['start', 'START GAME', 'Starts the game from the title screen, where you can begin a new game or load a save from the memory card.' + (r && o.resume !== false ? ' After 2 minutes of play, CONTINUE takes you to your new place, not the old one.' : ''), 'start']);
@@ -1138,9 +1350,14 @@ window._menuTourGo = n => { if (n < 0) { tourEnd(false); tour.asked = true; retu
 window._menuTourReset = () => { try { localStorage.removeItem(TOUR_KEY); } catch(e) {} tour.asked = false; };
 
 /* ---------------- start: draw now, and again once the font atlas has loaded ----------------
-   The atlas also goes to the app once, for RetroAchievements' cards over the game (CardView draws them in these letters) */
+   The atlas also goes to the app, for what it writes over the game (CardView, RelicBox): the stand-in, and the disc's own letters as soon
+   as they are read. Until 0.35 only the first one went, so after a first start both had the stand-in's until the app was started again */
 refresh();
-(function waitFont(){ if (window.fontReady) { render(); try { if (App.raFont) App.raFont(FONT.w); } catch(e){} } else setTimeout(waitFont, 30); })();
+function onFont(){ try { if (App.raFont) App.raFont(FONT.w); } catch(e){} }
+/* 0.37: and the borders for a wide screen, which the core draws (sotnart.js: 1 the bronze line, 2 the gallery's wall), at each start and once they are off the disc */
+function bordersOut(){ try { if (App.borderArt) [1, 2].forEach(k => App.borderArt(k, ART.border(k))); } catch(e){} }
+bordersOut();
+(function waitFont(){ if (window.fontReady) { render(); onFont(); } else setTimeout(waitFont, 30); })();
 </script>
 <!-- the backdrop: the title screen's rock, from the player's disc (sotnart.js) -->
 <script src="sotnscene.js"></script>

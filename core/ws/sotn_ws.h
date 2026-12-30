@@ -13,8 +13,9 @@ int sotn_ws_info(char *out, int n);             /* a line for the diagnostics re
 const uint16_t *sotn_gpu_vram(void);            /* 0.5, REWIND: VRAM (1024 x 512 halfwords) and the GPU status */
 uint32_t sotn_gpu_status(void);
 int sotn_gpu_dispx(void);
+int sotn_gpu_dispy(void);
 uint32_t sotn_gpu_ex(int i);
-void sotn_ws_borders(int gilded);               /* 0.7: framed rooms' borders black (0) or the HUD's gilded frame (1) */
+void sotn_ws_borders(int kind);                 /* 0.7: framed rooms' borders: 0 black, 1 the HUD's bronze line round them, 2 (0.37) out of the game's graphics */
 void gpulib_sotn_wide_keep(int phase, int swap); /* the wide frames over a rewind step's load */
 int sotn_ws_playing(void);                      /* 0.5, REWIND: in play (g_GameState 2) */
 
@@ -24,6 +25,19 @@ int sotn_ws_playing(void);                      /* 0.5, REWIND: in play (g_GameS
 #define SOTN_FX_ROWS 16
 void sotn_ws_fx_on(int on);
 const uint8_t *sotn_ws_fx(int32_t head[16], const uint8_t **grid);
+
+/* 0.37, the pictures the game has for 4:3 only (title, menus, Game Over, films) carried on to a wide screen's sides: sotn_sides.c */
+#define BORDER_W 80                             /* a border's picture is so many columns broad and 240 rows high */
+int sotn_sides_frame(const uint16_t *src, int pitch, int w, int h, uint16_t *dst, int *dim);     /* psxlink.c: each frame that isn't a wide one of play, */
+void sotn_sides_wide(void);                     /* and word of one that is */
+void sotn_sides_art(int which, const uint16_t *px);     /* a border's picture: 1 the bronze line, 2 the game's graphics; NULL none */
+void sotn_sides_config(int width);              /* sotn_ws.c: what it is told itself */
+void sotn_sides_borders(int kind);
+void sotn_sides_loaded(void);
+int sotn_sides_info(int *m);
+extern int sotn_sides_on;                       /* gpu_ws.c: it wants each display list */
+void sotn_sides_list(uint32_t addr);
+extern const uint16_t *sotn_border_px;          /* psx_gpu_wide.c: the border out of the game's graphics; NULL: there is none */
 
 /* gpulib (core/ws/gpu_ws.c and the patched gpu.c, vout_pl.c) */
 extern int sotn_ws_chain;                       /* the chain hooks below want each display list */
@@ -49,4 +63,5 @@ int gpulib_sotn_ws_prims(const uint32_t *words, int n);
 uint32_t gpulib_sotn_ws_status(void);
 void gpulib_sotn_ws_sync(void);
 const uint8_t *gpulib_sotn_wide_class(int f, int *id);
+const uint16_t *gpulib_sotn_wide_last(int f, int *w);   /* 0.37: the last wide picture of frame f, 1024 dots to a row, though it's no longer shown */
 #endif

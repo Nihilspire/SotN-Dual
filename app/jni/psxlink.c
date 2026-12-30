@@ -49,7 +49,8 @@ extern unsigned char McdFlag[2];
 static inline void crashlog_frame(void) {}
 #endif
 static int g_cheats_set = 0;
-/* widescreen (see "Widescreen" below): the frame last handed to Java was drawn wide (Native.aspect says 16:9) */
+/* widescreen (see "Widescreen" below): the frame last handed to Java is a wide one: so many of its columns would be a 4:3 picture, if it had all
+ * its rows (Native.aspect); 0: a 4:3 one */
 static volatile int g_ws_frame_wide;
 static volatile int g_sotn_w;               /* 0.4: the width SotN is drawn at now (0 = 4:3) */
 
@@ -95,6 +96,8 @@ static volatile int g_stick_dpad_thresh = 12000;
 
 /* ---------- misc state ---------- */
 static int g_loaded = 0, g_inited = 0;
+static struct retro_disk_control_callback g_disk;   /* the core's disc drive (0.35: unload_game) */
+static int g_disk_have = 0;
 static const uint8_t *g_scratch;            /* the scratchpad (SET_MEMORY_MAPS), for RetroAchievements */
 static char g_msg[256];
 static volatile int g_msg_seq = 0;
@@ -155,6 +158,7 @@ static bool env_cb(unsigned cmd, void *data)
       ((struct retro_log_callback *)data)->log = log_cb; return true;
    case RETRO_ENVIRONMENT_GET_CAN_DUPE: *(bool *)data = true; return true;
    case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
+   case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE: memcpy(&g_disk, data, sizeof(g_disk)); g_disk_have = 1; return true;
    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: memcpy(&g_av, data, sizeof(g_av)); return true;
    case RETRO_ENVIRONMENT_SET_GEOMETRY: memcpy(&g_av.geometry, data, sizeof(g_av.geometry)); return true;
    case RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION: *(unsigned *)data = 1; return true;
@@ -217,6 +221,7 @@ static void fx_take(unsigned w, unsigned h, int row)          /* under g_fb_lock
 static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
 {
    unsigned x, y, full_h = h;
+   int four = 0, sides = 0, dim[3];                      /* four: g_ws_frame_wide */
    if (!data || w == 0 || h == 0) return;                /* dupe: keep last frame */
    if ((size_t)w * h > FB_MAX) return;
    int fx_row = g_fx_on && g_sotn_w && (int)w == g_sotn_w && h == 240 ? 0 : -1;
@@ -224,9 +229,18 @@ static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
       data = (const uint8_t *)data + SOTN_ROW0 * pitch;
       h = SOTN_ROWS;
       if (!fx_row) fx_row = SOTN_ROW0;
+      four = 256;
+      sotn_sides_wide();
    }
    pthread_mutex_lock(&g_fb_lock);
-   if (g_pixfmt == RETRO_PIXEL_FORMAT_RGB565) {
+   if (!four && g_pixfmt == RETRO_PIXEL_FORMAT_RGB565) {      /* 0.37: a picture the game has for 4:3 only, with its sides (core/ws/sotn_sides.c) */
+      sides = sotn_sides_frame((const uint16_t *)data, (int)(pitch / 2), w, h, g_fb, dim);
+      if (sides < 0) { pthread_mutex_unlock(&g_fb_lock); return; }                             /* the one before stays a moment longer */
+      if (sides) { w = dim[0]; h = dim[1]; four = dim[2]; }
+   }
+   if (sides) {
+      /* it is in g_fb */
+   } else if (g_pixfmt == RETRO_PIXEL_FORMAT_RGB565) {
       for (y = 0; y < h; y++)
          memcpy(g_fb + y * w, (const uint8_t *)data + y * pitch, w * 2);
    } else if (g_pixfmt == RETRO_PIXEL_FORMAT_XRGB8888) {
@@ -243,7 +257,7 @@ static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
       }
    }
    g_fb_w = w; g_fb_h = h; g_fb_full_h = full_h; g_fb_seq++;
-   g_ws_frame_wide = (g_sotn_w > 256 && (int)w == g_sotn_w);
+   g_ws_frame_wide = four;
    fx_take(w, h, fx_row);
    pthread_mutex_unlock(&g_fb_lock);
 }
@@ -401,6 +415,15 @@ JNIEXPORT void JNICALL J(setVariable)(JNIEnv *e, jclass c, jstring k, jstring v)
    pthread_mutex_unlock(&g_var_lock);
 }
 
+/* The core's own retro_unload_game does nothing: the disc's file stays open until the next game is loaded. On an SD card
+ * that goes out that's a file still open there, and Android ends the app for it (0.35: cardsig.c, CardWatch.java). So the
+ * disc is taken out of the drive first, the way a frontend does it: the place after the last disc. */
+static void unload_game(void)
+{
+   if (g_disk_have && g_disk.set_image_index && g_disk.get_num_images) g_disk.set_image_index(g_disk.get_num_images());
+   retro_unload_game();
+}
+
 /* Check the USA executable before accessing saves or running game-specific hooks. */
 JNIEXPORT jboolean JNICALL J(loadGame)(JNIEnv *e, jclass c, jstring jpath, jstring jsrm, jint padType)
 {
@@ -410,7 +433,7 @@ JNIEXPORT jboolean JNICALL J(loadGame)(JNIEnv *e, jclass c, jstring jpath, jstri
    memset(&gi, 0, sizeof(gi)); gi.path = path;
    g_card_status = CARD_OK;
    W("loading the disc (retro_load_game)");
-   if (!retro_load_game(&gi)) { LOGE("load failed: %s", path); W("idle: the disc didn't load"); return JNI_FALSE; }
+   if (!retro_load_game(&gi)) { unload_game(); LOGE("load failed: %s", path); W("idle: the disc didn't load"); return JNI_FALSE; }
    W("reading the memory card");
    retro_get_system_av_info(&g_av);
    /* padType: 0 = standard, 1 = analog (dual analog), 2 = DualShock */
@@ -428,7 +451,7 @@ JNIEXPORT jboolean JNICALL J(loadGame)(JNIEnv *e, jclass c, jstring jpath, jstri
    else g_card_status = read_card(g_srm_path, sram);
    if (g_card_status != CARD_OK && g_card_status != CARD_NEW) {
       LOGE("refusing startup: id=%s status=%d", CdromId, g_card_status);
-      retro_unload_game();
+      unload_game();
       g_scratch = NULL;
       W("idle: disc or card rejected");
       return JNI_FALSE;
@@ -478,8 +501,17 @@ JNIEXPORT jint JNICALL J(copyFx)(JNIEnv *e, jclass c, jobject buf)
 JNIEXPORT jint JNICALL J(wideState)(JNIEnv *e, jclass c) { return g_sotn_w; }
 /* 0.6: rooms framed as on the DS (the camera stops so the wide view ends at the room's edge; narrow rooms get borders), or open (the next rooms) */
 JNIEXPORT void JNICALL J(setWideFramed)(JNIEnv *e, jclass c, jboolean framed) { sotn_ws_frame(framed); }
-/* 0.7: framed rooms' borders black, or in the HUD's gilded frame */
-JNIEXPORT void JNICALL J(setWideBorders)(JNIEnv *e, jclass c, jboolean gilded) { sotn_ws_borders(gilded); }
+/* 0.7: framed rooms' borders: 0 black, 1 with the HUD's bronze line round them, 2 (0.37) out of the game's own graphics, once setBorderArt has given them */
+JNIEXPORT void JNICALL J(setWideBorders)(JNIEnv *e, jclass c, jint kind) { sotn_ws_borders(kind); }
+/* 0.37: a border's picture as the menu page made it from the disc: BORDER_W x 240 dots of 15 bits, the first column nearest to the room. which: 1 the
+ * bronze line (beside films), 2 the game's graphics. null: none */
+JNIEXPORT void JNICALL J(setBorderArt)(JNIEnv *e, jclass c, jint which, jbyteArray px)
+{
+   static uint16_t a[BORDER_W * 240];
+   if (px && (*e)->GetArrayLength(e, px) != (jsize)sizeof(a)) return;
+   if (px) (*e)->GetByteArrayRegion(e, px, 0, sizeof(a), (jbyte *)a);
+   sotn_sides_art(which, px ? a : NULL);
+}
 
 /* ---- REWIND (0.5) ----
  * Secret of Mana Dual's somrewind.inc in C, on pcsx_rearmed's own save state (retro_serialize: RAM, VRAM, the SPU,
@@ -806,12 +838,11 @@ const uint8_t *xg_mem_scratch(void) { return g_loaded ? g_scratch : NULL; }
 
 JNIEXPORT jdouble JNICALL J(fps)(JNIEnv *e, jclass c) { return g_av.timing.fps > 1 ? g_av.timing.fps : 59.94; }
 JNIEXPORT jdouble JNICALL J(sampleRate)(JNIEnv *e, jclass c) { return g_av.timing.sample_rate > 1 ? g_av.timing.sample_rate : 44100; }
-/* 16:9 while the frame on screen was drawn wide (see Widescreen above) */
+/* the shape of the frame on screen: a wide one's from its own numbers, else the core's (see Widescreen above) */
 JNIEXPORT jfloat JNICALL J(aspect)(JNIEnv *e, jclass c)
 {
-   if (g_ws_frame_wide && g_fb_w > 256)   /* SotN: a 256-column 240-row frame is 4:3; cut to its drawn rows (0.8) */
-      return (float)g_fb_w / 256.0f * 4.0f / 3.0f * (float)g_fb_full_h / (float)(g_fb_h ? g_fb_h : 240);
-   if (g_ws_frame_wide) return 16.0f / 9.0f;
+   if (g_ws_frame_wide)                    /* in play 256 columns and 240 rows are 4:3; it's cut to its drawn rows (0.8) */
+      return (float)g_fb_w / g_ws_frame_wide * 4.0f / 3.0f * (float)g_fb_full_h / (float)(g_fb_h ? g_fb_h : 240);
    return g_av.geometry.aspect_ratio > 0 ? g_av.geometry.aspect_ratio : 4.0f / 3.0f;
 }
 
@@ -1041,7 +1072,7 @@ JNIEXPORT void JNICALL J(unload)(JNIEnv *e, jclass c)
    J(saveMemcard)(e, c);
    xg_ra_live(0);
    W("unloading the disc");
-   retro_unload_game();
+   unload_game();
    g_loaded = 0;
    W("idle, no disc");
    rw_free();

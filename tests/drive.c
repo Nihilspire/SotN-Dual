@@ -48,7 +48,8 @@ int main(void) {
     else if (!strcmp(cmd,"spell")) { sscanf(line,"%*s %ld",&x); J(castSpell)(e,c,(jint)x); puts("ok"); }
     else if (!strcmp(cmd,"relicgot")) { printf("%d\n", (int)J(relicGot)(e,c)); }
     else if (!strcmp(cmd,"spellstate")) { printf("%d\n", (int)J(spellState)(e,c)); fflush(stdout); }
-    else if (!strcmp(cmd,"borders")) { sscanf(line,"%*s %ld",&x); J(setWideBorders)(e,c,(jboolean)x); puts("ok"); }
+    else if (!strcmp(cmd,"borders")) { sscanf(line,"%*s %ld",&x); J(setWideBorders)(e,c,(jint)x); puts("ok"); }   /* 0 black, 1 the bronze line, 2 the game's graphics */
+    else if (!strcmp(cmd,"borderart")) { static char pic[1<<17]; Arr pa={0,pic}; FILE *f; sscanf(line,"%*s %ld %s",&x,a1); if ((f=fopen(a1,"rb"))) { pa.len=(int)fread(pic,1,sizeof pic,f); fclose(f); } J(setBorderArt)(e,c,(jint)x,f?(jbyteArray)&pa:NULL); printf("%d\n", pa.len); }   /* borderart 1|2 FILE; no file: none */
 else if (!strcmp(cmd,"framed")) { sscanf(line,"%*s %ld",&x); J(setWideFramed)(e,c,(jboolean)x); puts("ok"); }
 else if (!strcmp(cmd,"rewind")) { sscanf(line,"%*s %ld %ld %ld",&x,&y,&z); J(rewind)(e,c,(jboolean)x,(jint)y,(jint)z); puts("ok"); }
 else if (!strcmp(cmd,"rwhold")) { sscanf(line,"%*s %ld",&x); J(rewindHold)(e,c,(jboolean)x); puts("ok"); }
@@ -80,6 +81,9 @@ else if (!strcmp(cmd,"aspect")) { printf("%.4f\n",J(aspect)(e,c)); }
       /* stateBytes, as the safety save uses it: written to a file here so it can be loaded back with loadstate */
       else if (!strcmp(cmd,"statebytes")) { sscanf(line,"%*s %s",a1); Arr *r=(Arr*)J(stateBytes)(e,c); if(!r){puts("-1");continue;} FILE*f=fopen(a1,"wb"); fwrite(r->data,1,r->len,f); fclose(f); printf("%d\n",r->len); }
       else if (!strcmp(cmd,"quit")) { J(unload)(e,c); puts("bye"); break; }
+#ifdef DRIVE_MORE
+      DRIVE_MORE                                            /* tests/playthrough/watch.c adds a command */
+#endif
       else puts("?");
    }
    return 0;

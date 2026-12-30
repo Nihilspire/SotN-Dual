@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>%NAME%</title>
+<!-- tests/pc: the handheld's screens in a window of this PC. The app itself runs in Java (tests/app, fake/Screen.java); here its GL calls are played back in WebGL, its pages run
+     in frames, its other views come as pictures, and keys, a controller and the mouse go back to it. Everything is laid out in the device's own pixels and shown at one scale. -->
+<style>
+html,body{margin:0;height:100%;background:#1b1d22;overflow:hidden;color:#c9ced8;font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+.screen{position:absolute;background:#000;overflow:hidden}
+.screen>*{position:absolute;left:0;top:0;border:0;transform-origin:0 0;display:block}.screen iframe{border:0;display:block}
+#bar{position:absolute;right:0;top:0;bottom:0;width:168px;box-sizing:border-box;padding:12px;overflow:auto;background:#22252b;border-left:1px solid #33373f}
+#bar h2{font-size:11px;font-weight:600;color:#8e95a3;margin:14px 0 5px}#bar h2:first-child{margin-top:0}
+#bar button,.box button{display:block;width:100%;margin:0 0 5px;padding:6px 9px;text-align:left;font:inherit;color:#dfe3ea;background:#2e323a;border:1px solid #3c414b;border-radius:4px;cursor:pointer}
+#bar button:hover,.box button:hover{background:#383d47}#bar button:focus-visible,.box button:focus-visible{outline:2px solid #7fb0ff;outline-offset:1px}
+#bar button[aria-pressed=true]{background:#3d5f92;border-color:#5a83c0;color:#fff}
+#bar dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:1px 9px}#bar dt{color:#fff}#bar dd{margin:0;color:#a9b0bd}
+#say{white-space:pre-line;color:#a9b0bd;overflow-wrap:anywhere}#say.bad{color:#ff9d8c}
+.toast{left:50%!important;bottom:6%;top:auto!important;transform:translateX(-50%);max-width:80%;padding:1em 1.6em;border-radius:1.8em;background:#2f3136;color:#f1f2f4;font:36px/1.35 Roboto,"Segoe UI",sans-serif;z-index:9000;pointer-events:none}
+.veil{inset:0;z-index:9500;background:rgba(0,0,0,.6)}
+.box{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:62%;max-height:86%;overflow:auto;padding:44px 52px;box-sizing:border-box;background:#2b2d31;color:#e6e7ea;border-radius:12px;font:34px/1.4 Roboto,"Segoe UI",sans-serif;white-space:pre-line}
+.box h3{margin:0 0 .5em;font-size:1.15em}.box input{display:block;width:100%;box-sizing:border-box;margin:.4em 0;padding:.4em;font:inherit;color:#fff;background:#1f2024;border:1px solid #55585f}
+.box button{display:inline-block;width:auto;margin:.8em .5em 0 0;padding:.4em 1em}
+</style></head><body>
+<div id="stage"></div>
+<div id="bar">
+ <h2>Size</h2><button data-size="both">Both screens</button><button data-size="0">Upper, 1 to 1</button><button data-size="1">Lower, 1 to 1</button>
+ <h2>Device</h2><button data-dev="duo">Pocket Duo</button><button data-dev="thor">AYN Thor</button><button data-dev="one">One screen, 16:9</button>
+ <h2>Sound</h2><button id="snd" aria-pressed="true">On</button>
+ <h2>Keys</h2><dl><dt>Arrows</dt><dd>d-pad</dd><dt>X</dt><dd>Cross</dd><dt>C</dt><dd>Circle</dd><dt>Z</dt><dd>Square</dd><dt>S</dt><dd>Triangle</dd><dt>A D</dt><dd>L1 R1</dd><dt>Q E</dt><dd>L2 R2</dd><dt>F G</dt><dd>L3 R3</dd><dt>Enter</dt><dd>START</dd><dt>Tab</dt><dd>SELECT</dd><dt>Esc</dt><dd>Back</dd></dl>
+ <h2>Now</h2><div id="say">Starting</div>
+</div>
+<script src="tape.js"></script>
+<script>
+'use strict';
+var $=function(i){return document.getElementById(i)},stage=$('stage'),NAME='%NAME%',Q=new URLSearchParams(location.search),BAR=Q.has('bare')?0:168,GAP=48;
+if(!BAR)$('bar').style.display='none';
+var state={displays:[]},size=Q.get('size')||localStorage.rigSize||'both',stats={gl:0,n:0,at:performance.now(),fps:0,errors:[]};
+
+// ---------------------------------------------------------------- the app's GL calls, played back
+var glc=document.createElement('canvas'),gl=null,obj={},att={},loc={},vbo={},unpack=4;
+function err(s){stats.errors.push(s);if(stats.errors.length>200)stats.errors.shift();$('say').className='bad';console.error(s)}
+window.rigError=err;
+function fresh(){if(!gl){gl=glc.getContext('webgl',{alpha:false,antialias:false,depth:false,stencil:false,powerPreference:'high-performance'});if(!gl){err('This browser has no WebGL.');return}}
+ Object.keys(obj).forEach(function(i){var o=obj[i];if(o instanceof WebGLTexture)gl.deleteTexture(o);else if(o instanceof WebGLFramebuffer)gl.deleteFramebuffer(o);else if(o instanceof WebGLProgram)gl.deleteProgram(o);else if(o instanceof WebGLShader)gl.deleteShader(o)});
+ obj={};att={};loc={};gl.bindFramebuffer(gl.FRAMEBUFFER,null)}
+function made(p,what){if(!(what==='shader'?gl.getShaderParameter(p,gl.COMPILE_STATUS):gl.getProgramParameter(p,gl.LINK_STATUS)))err(what+': '+(what==='shader'?gl.getShaderInfoLog(p):gl.getProgramInfoLog(p)))}
+function dots(d,type){return d===null?null:type===0x1401?d:new Uint16Array(d.buffer.slice(d.byteOffset,d.byteOffset+d.byteLength))}
+var F={glCreateProgram:function(r){obj[r]=gl.createProgram()},glCreateShader:function(t,r){obj[r]=gl.createShader(t)},glShaderSource:function(s,t){gl.shaderSource(obj[s],t)},glCompileShader:function(s){gl.compileShader(obj[s]);made(obj[s],'shader')},
+ glAttachShader:function(p,s){gl.attachShader(obj[p],obj[s])},glBindAttribLocation:function(p,i,n){gl.bindAttribLocation(obj[p],i,n)},glLinkProgram:function(p){gl.linkProgram(obj[p]);made(obj[p],'program')},
+ glUseProgram:function(p){gl.useProgram(p?obj[p]:null)},glDeleteShader:function(s){gl.deleteShader(obj[s]);delete obj[s]},glDeleteProgram:function(p){gl.deleteProgram(obj[p]);delete obj[p]},
+ glGetAttribLocation:function(p,n,r){att[r]=gl.getAttribLocation(obj[p],n)},glGetUniformLocation:function(p,n,r){loc[r]=gl.getUniformLocation(obj[p],n)},
+ glGenTextures:function(n,l){l.forEach(function(i){obj[i]=gl.createTexture()})},glGenFramebuffers:function(n,l){l.forEach(function(i){obj[i]=gl.createFramebuffer()})},
+ glDeleteTextures:function(n,l){l.forEach(function(i){gl.deleteTexture(obj[i]);delete obj[i]})},glDeleteFramebuffers:function(n,l){l.forEach(function(i){gl.deleteFramebuffer(obj[i]);delete obj[i]})},
+ glBindTexture:function(t,i){gl.bindTexture(t,i?obj[i]:null)},glBindFramebuffer:function(t,i){gl.bindFramebuffer(t,i?obj[i]:null)},glFramebufferTexture2D:function(t,a,b,i,l){gl.framebufferTexture2D(t,a,b,obj[i],l)},
+ glTexImage2D:function(t,l,f,w,h,b,g,y,d){gl.texImage2D(t,l,f,w,h,b,g,y,dots(d,y))},glTexSubImage2D:function(t,l,x,y,w,h,f,k,d){gl.texSubImage2D(t,l,x,y,w,h,f,k,dots(d,k))},
+ // the app points at its own memory; WebGL wants a buffer
+ glVertexAttribPointer:function(i,n,t,z,s,d){var k=i in att?att[i]:i;if(!vbo[k])vbo[k]=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo[k]);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STREAM_DRAW);gl.vertexAttribPointer(k,n,t,!!z,s,0)},
+ glEnableVertexAttribArray:function(i){gl.enableVertexAttribArray(i in att?att[i]:i)},glDisableVertexAttribArray:function(i){gl.disableVertexAttribArray(i in att?att[i]:i)}};
+'Uniform1f Uniform1i Uniform2f Uniform3f Uniform4f'.split(' ').forEach(function(n){F['gl'+n]=function(l){var a=[].slice.call(arguments);a[0]=loc[l]||null;gl[n[0].toLowerCase()+n.slice(1)].apply(gl,a)}});
+function play(b,w,h){
+ if(glc.width!==w||glc.height!==h){glc.width=w;glc.height=h}
+ var v=new DataView(b),p=12,n=b.byteLength,D=new TextDecoder();
+ function bytes(){var k=v.getInt32(p,true);p+=4;if(k<0)return null;var r=new Uint8Array(b,p,k);p+=k+3&~3;return r}
+ while(p<n){var o=v.getInt32(p,true);p+=4;if(o===0){fresh();continue}
+  var q=OPS[o];if(!q){err('the tape has no call '+o);return}
+  var a=[];for(var i=0;i<q[1].length;i++)switch(q[1][i]){case'f':a.push(v.getFloat32(p,true));p+=4;break;case'A':var l=[];for(var j=0;j<a[0];j++){l.push(v.getInt32(p,true));p+=4}a.push(l);break;
+   case'S':a.push(D.decode(bytes()));break;case'B':a.push(bytes());break;default:a.push(v.getInt32(p,true));p+=4}
+  if(!gl)continue;
+  if(F[q[0]])F[q[0]].apply(null,a);else gl[q[0][2].toLowerCase()+q[0].slice(3)].apply(gl,a)}
+ stats.gl++;stats.n++;if(gl&&(stats.gl<20||stats.gl%600===0)){var e=gl.getError();if(e)err('GL error '+e.toString(16)+' in frame '+stats.gl)}
+}
+
+// ---------------------------------------------------------------- the layers
+var pages={},pics={},screens={},DPR=window.devicePixelRatio||1;
+function place(e,o,k,z){var s=e.style;s.transform='translate('+o.x+'px,'+o.y+'px)'+(k!==1?' scale('+k+')':'');s.zIndex=z;s.opacity=o.alpha===undefined?1:o.alpha;s.display='block'}
+// a page has whole page pixels, rounded up as Android does it, and the device's own density: its frame's zoom, times this monitor's, is that; so its boxes and letters lie on the device's dots, and at 1 to 1 those are the monitor's
+function dense(e,o,z){var s=e.firstChild.style,is=o.w+'x'+o.h+'@'+z+'/'+DPR;if(e.dataset.is!==is){e.dataset.is=is;s.width=Math.ceil(o.w/z-1e-6)+'px';s.height=Math.ceil(o.h/z-1e-6)+'px';s.zoom=z/DPR;e.style.width=o.w/DPR+'px';e.style.height=o.h/DPR+'px';e.style.overflow='hidden'}}
+function lay(j){
+ state=j;var used=new Set();
+ j.displays.forEach(function(d){
+  var s=screens[d.id];if(!s){s=screens[d.id]=document.createElement('div');s.className='screen';stage.appendChild(s);touch(s,d.id)}
+  s.style.width=d.w+'px';s.style.height=d.h+'px';used.add(s);
+  d.layers.forEach(function(o,i){var e;
+   if(o.k==='gl'){e=glc;if(e.parentNode!==s)s.appendChild(e);place(e,o,1,i)}
+   else if(o.k==='web'){e=pages[o.id];if(!e)return;if(e.parentNode!==s)s.appendChild(e);dense(e,o,d.density);place(e,o,DPR,i)}
+   else if(o.k==='pic'){var p=pics[o.id];if(!p)return;e=p.c;if(e.parentNode!==s)s.appendChild(e);place(e,{x:o.x+p.x,y:o.y+p.y,alpha:o.alpha},1,i)}
+   else{e=s.querySelector('[data-fill="'+i+'"]');if(!e){e=document.createElement('div');e.dataset.fill=i;s.appendChild(e)}var c=parseInt(o.c,16);e.style.background='rgba('+(c>>>16&255)+','+(c>>>8&255)+','+(c&255)+','+(c>>>24)/255+')';e.style.width=o.w+'px';e.style.height=o.h+'px';place(e,o,1,i)}
+   used.add(e)});
+  [].slice.call(s.children).forEach(function(e){if(!used.has(e)&&!e.classList.contains('toast')&&!e.classList.contains('veil'))e.style.display='none'})});
+ Object.keys(screens).forEach(function(i){if(!used.has(screens[i])){screens[i].remove();delete screens[i]}});
+ box(j.box);fit();
+}
+// the pages: a frame each, made when the app loads one and again when it loads another address
+var webs={},askT=0;
+function look(){fetch('/do',{method:'POST',body:'{"c":"webs"}'}).then(function(r){return r.json()}).then(function(r){
+  var here={},seen={};r.v.forEach(function(w){here[w.id]=1;seen[w.id]=w;var e=pages[w.id];
+   if(!e){if(!screens[w.display])return;e=pages[w.id]=document.createElement('div');e.appendChild(document.createElement('iframe')).allow='autoplay';e.style.display='none';screens[w.display].appendChild(e)}   // where it stays: moved, a frame loads again
+   if(webs[w.id]!==w.gen){webs[w.id]=w.gen;var u=w.url.replace('file:///android_asset/','/asset/').replace(/^file:\/\//,'/file'),h=u.indexOf('#');e.firstChild.src=(h<0?u:u.slice(0,h))+(u.indexOf('?')<0?'?':'&')+'rigweb='+w.id+(h<0?'':u.slice(h))}});
+  Object.keys(pages).forEach(function(i){if(!here[i]){pages[i].remove();delete pages[i];delete webs[i]}});
+  if(state.displays.length)lay(state)}).catch(function(){})}
+function lookSoon(){clearTimeout(askT);askT=setTimeout(look,30)}
+function fit(){
+ var ds=state.displays;if(!ds.length)return;var W=innerWidth-BAR,H=innerHeight,r=window.devicePixelRatio||1,one=size==='both'?-1:Math.min(+size,ds.length-1),x=0,y=0,w=0,h=0,k;
+ if(one<0){ds.forEach(function(d){w=Math.max(w,d.w)});ds.forEach(function(d,i){var s=screens[d.id].style;s.visibility='';s.left=(w-d.w)/2+'px';s.top=h+'px';h+=d.h+(i<ds.length-1?GAP:0)});k=Math.min(W/w,H/h,1/r)}
+ else{ds.forEach(function(d,i){var s=screens[d.id].style;s.left=s.top='0';s.visibility=i===one?'':'hidden'});w=ds[one].w;h=ds[one].h;k=1/r}
+ // whole pixels of this monitor, or letters and the screen's grid would lie between two
+ x=Math.max(0,Math.round((W-w*k)/2*r)/r);y=Math.max(0,Math.round((H-h*k)/2*r)/r);stage.style.transform='translate('+x+'px,'+y+'px) scale('+k+')';stats.k=k*r}
+addEventListener('resize',function(){DPR=window.devicePixelRatio||1;if(state.displays.length)lay(state)});
+function press(sel,on){[].forEach.call(document.querySelectorAll(sel),function(b){b.setAttribute('aria-pressed',on(b))})}
+function setSize(s){size=s;try{localStorage.rigSize=s}catch(e){}press('[data-size]',function(b){return b.dataset.size===s});fit()}
+[].forEach.call(document.querySelectorAll('[data-size]'),function(b){b.onclick=function(){setSize(b.dataset.size);b.blur()}});
+[].forEach.call(document.querySelectorAll('[data-dev]'),function(b){b.onclick=function(){b.blur();fetch('/do',{method:'POST',body:JSON.stringify({c:'show',do:'device',to:b.dataset.dev})})}});
+setSize(size);
+
+// ---------------------------------------------------------------- Android's own boxes and toasts, roughly
+function box(b){
+ var v=document.querySelector('.veil');if(v&&(!b||v.dataset.is!==JSON.stringify(b))){v.remove();v=null}
+ if(!b||v||!state.displays.length)return;
+ v=document.createElement('div');v.className='veil';v.dataset.is=JSON.stringify(b);var d=document.createElement('div');d.className='box';v.appendChild(d);
+ function add(t,s){var e=document.createElement(t);if(s!==undefined)e.textContent=s;d.appendChild(e);return e}
+ if(b.title)add('h3',b.title);if(b.text)add('div',b.text);var n=0;
+ // the file picker's answer is a path (Screen.picked); what an app's own box is told goes to its views
+ var path;function answer(ok){fetch('/do',{method:'POST',body:JSON.stringify({c:'show',do:'picked',path:ok?path.value:''})}).then(function(r){return r.json()}).then(function(r){if(typeof r.v==='string')why.textContent=r.v})}
+ b.fields.forEach(function(f){if(!f.edit){add('div',f.text);return}var e=add('input'),i=n++;e.placeholder=f.hint;e.value=f.text;
+  if(b.pick){path=e;e.onkeydown=function(k){if(k.key==='Enter')answer(true)};setTimeout(function(){e.focus()},50)}else e.oninput=function(){send({c:'type',i:i,text:e.value})}});
+ var why=b.pick&&add('div','');
+ b.buttons.forEach(function(q){add('button',q.text).onclick=function(){if(b.pick)answer(q.b);else send({c:'press',b:q.b})}});
+ screens[state.displays[0].id].appendChild(v)}
+function toast(t){var s=state.displays.length&&screens[state.displays[0].id];if(!s)return;[].forEach.call(document.querySelectorAll('.toast'),function(e){e.remove()});var e=document.createElement('div');e.className='toast';e.textContent=t.text;s.appendChild(e);setTimeout(function(){e.remove()},t.ms)}
+
+// ---------------------------------------------------------------- sound
+var ac=null,node=null,muted=localStorage.rigMuted==='1',early=[];
+var WORK="registerProcessor('rig',class extends AudioWorkletProcessor{constructor(){super();this.q=new Float32Array(1<<18);this.r=0;this.w=0;this.p=0;this.go=false;this.port.onmessage=e=>{const s=new Int16Array(e.data),m=(1<<18)-1;for(let i=0;i<s.length;i++)this.q[this.w++&m]=s[i]/32768}}"
+ +"process(i,o){const L=o[0][0],R=o[0][1]||o[0][0],m=(1<<18)-1,n=(this.w-this.r)/2,T=2600;if(!this.go&&n<T){return true}this.go=true;if(n>T*6)this.r=this.w-T*2;const k=1+Math.max(-.004,Math.min(.004,(n-T)/T*.004));"
+ +"for(let j=0;j<L.length;j++){if(this.w-this.r<4){this.go=false;break}const f=this.p,a=this.r;L[j]=this.q[a&m]*(1-f)+this.q[a+2&m]*f;R[j]=this.q[a+1&m]*(1-f)+this.q[a+3&m]*f;this.p+=k;while(this.p>=1){this.p-=1;this.r+=2}}return true}})";
+function sound(rate,b){
+ if(!ac){try{ac=new AudioContext({sampleRate:rate,latencyHint:'interactive'})}catch(e){err('sound: '+e.message);ac={state:'none'};return}
+  ac.audioWorklet.addModule(URL.createObjectURL(new Blob([WORK],{type:'text/javascript'}))).then(function(){node=new AudioWorkletNode(ac,'rig',{outputChannelCount:[2]});ac.gain=ac.createGain();ac.gain.gain.value=muted?0:1;node.connect(ac.gain).connect(ac.destination)}).catch(function(e){err('sound: '+e.message)})}
+ if(node&&ac.state==='running')node.port.postMessage(b,[b])}
+function wake(){if(ac&&ac.state==='suspended')ac.resume()}
+function mute(m){muted=m;localStorage.rigMuted=m?'1':'0';$('snd').textContent=m?'Off':'On';$('snd').setAttribute('aria-pressed',!m);if(ac&&ac.gain)ac.gain.gain.value=m?0:1}
+$('snd').onclick=function(){mute(!muted);$('snd').blur()};mute(muted);
+
+// ---------------------------------------------------------------- keys, a controller, the mouse as a finger
+var KEYS={ArrowUp:'DPAD_UP',ArrowDown:'DPAD_DOWN',ArrowLeft:'DPAD_LEFT',ArrowRight:'DPAD_RIGHT',KeyX:'BUTTON_A',KeyC:'BUTTON_B',KeyZ:'BUTTON_X',KeyS:'BUTTON_Y',KeyA:'BUTTON_L1',KeyD:'BUTTON_R1',KeyQ:'BUTTON_L2',KeyE:'BUTTON_R2',KeyF:'BUTTON_THUMBL',KeyG:'BUTTON_THUMBR',Enter:'BUTTON_START',Tab:'BUTTON_SELECT',Escape:'BACK'},down={},n=0;
+window.rigKey=function(e){var k=KEYS[e.code||'Key'+(e.key||'').toUpperCase()];if(!k||e.ctrlKey||e.altKey||e.metaKey)return false;wake();
+ if(e.type==='keydown'){if(e.repeat)down[k]=(down[k]||0)+1;else down[k]=0;send({c:'key',k:k,down:true,repeat:down[k]})}else{delete down[k];send({c:'key',k:k,down:false})}return true};
+['keydown','keyup'].forEach(function(t){addEventListener(t,function(e){if(!/^(INPUT|TEXTAREA)$/.test(e.target.tagName||'')&&rigKey(e))e.preventDefault()},true)});
+addEventListener('blur',function(){setTimeout(function(){if(!document.hasFocus())Object.keys(down).forEach(function(k){delete down[k];send({c:'key',k:k,down:false})})},50)});
+var BUT=['BUTTON_A','BUTTON_B','BUTTON_X','BUTTON_Y','BUTTON_L1','BUTTON_R1','BUTTON_L2','BUTTON_R2','BUTTON_SELECT','BUTTON_START','BUTTON_THUMBL','BUTTON_THUMBR'],held=[],sticks='';
+function pads(){var g=[].slice.call(navigator.getGamepads()).filter(Boolean)[0];if(!g)return;
+ BUT.forEach(function(k,i){var on=!!(g.buttons[i]&&g.buttons[i].pressed);if(on!==!!held[i]){held[i]=on;wake();send({c:'key',k:k,down:on})}});
+ function dead(v){return Math.abs(v)<.08?0:Math.round(v*100)/100}function b(i){return g.buttons[i]&&g.buttons[i].pressed?1:0}
+ var a={X:dead(g.axes[0]||0),Y:dead(g.axes[1]||0),Z:dead(g.axes[2]||0),RZ:dead(g.axes[3]||0),HAT_X:b(15)-b(14),HAT_Y:b(13)-b(12)},s=JSON.stringify(a);if(s!==sticks){sticks=s;send({c:'axes',to:a})}}
+// a finger on a page: the page has it from the browser, the app's views hear of it here
+window.rigFinger=function(web,t,x,y){wake();state.displays.forEach(function(d){d.layers.forEach(function(o){if(o.k==='web'&&o.id===web)send({c:'touch',t:t,p:[[0,o.x+x*d.density,o.y+y*d.density]],display:d.id})})})};
+function touch(s,id){var on=false;function at(e){var r=s.getBoundingClientRect(),d=state.displays.filter(function(d){return d.id===id})[0];return[[0,(e.clientX-r.left)*d.w/r.width,(e.clientY-r.top)*d.h/r.height]]}
+ s.addEventListener('pointerdown',function(e){if(e.target.closest('.veil'))return;on=true;wake();try{s.setPointerCapture(e.pointerId)}catch(x){}send({c:'touch',t:'down',p:at(e),display:id})});
+ s.addEventListener('pointermove',function(e){if(on)send({c:'touch',t:'move',p:at(e),display:id})});
+ ['pointerup','pointercancel'].forEach(function(t){s.addEventListener(t,function(e){if(on){on=false;send({c:'touch',t:t==='pointerup'?'up':'cancel',p:at(e),display:id})}})})}
+
+// ---------------------------------------------------------------- the wire
+var ws=null,WIRE=+'%WIRE%';
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function open(){
+ ws=new WebSocket('ws://127.0.0.1:'+WIRE);ws.binaryType='arraybuffer';
+ ws.onopen=function(){look()};
+ ws.onclose=function(){$('say').textContent='The app has ended.';Object.keys(pages).forEach(function(i){pages[i].remove();delete pages[i];delete webs[i]});setTimeout(back,700)};
+ ws.onmessage=function(m){
+  if(typeof m.data==='string'){var j=JSON.parse(m.data.slice(1)),t=m.data[0];if(t==='L'){lay(j);lookSoon()}else if(t==='T')toast(j);return}
+  var v=new DataView(m.data),k=v.getUint8(0);
+  if(k===1)play(m.data,v.getInt32(4,true),v.getInt32(8,true));
+  else if(k===2)sound(v.getInt32(4,true),m.data.slice(8));
+  else if(k===3){var i=v.getInt32(4,true),w=v.getInt32(16,true),h=v.getInt32(20,true),p=pics[i]||(pics[i]={c:document.createElement('canvas')});p.x=v.getInt32(8,true);p.y=v.getInt32(12,true);
+   if(w>0){p.c.width=w;p.c.height=h;p.c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(m.data,24,w*h*4),w,h),0,0)}else p.c.width=p.c.height=1;lay(state)}}}
+// another device was chosen: the app starts again, at the same address
+function back(){fetch('/do',{method:'POST',body:'{"c":"get","f":"menuVisible"}'}).then(function(r){if(r.ok)location.reload();else setTimeout(back,500)}).catch(function(){setTimeout(back,500)})}
+open();
+(function turn(){requestAnimationFrame(turn);pads()})();
+setInterval(function(){var t=performance.now(),d=state.displays.length;stats.fps=Math.round(stats.n*10000/(t-stats.at))/10;stats.n=0;stats.at=t;press('[data-dev]',function(b){return b.dataset.dev===state.device});
+ $('say').textContent=(d?stats.fps+' pictures a second\nShown at '+Math.round((stats.k||0)*100)+'%':'Starting')+(stats.errors.length?'\n'+stats.errors.length+' errors, the last:\n'+stats.errors[stats.errors.length-1].slice(0,300):'')},1000);
+</script></body></html>

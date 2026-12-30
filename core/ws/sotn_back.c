@@ -18,7 +18,7 @@
  *             and shadows() of the tall ones before them;
  *   clouds()  the ones in perspective: Royal Chapel, Castle Keep, Final Stage (e_clouds.h, e_clouds_keep.h, st0/3AB08.c);
  *   caverns() the caverns' far wall, their water and the line it ends with, which the game cuts itself 16 columns beside its picture, and the falls
- *             before everything in one of the rooms;
+ *             before everything in one of the rooms; the water in Scylla's rooms too (0.36), an area of their own with the caverns' code in it;
  *   slope()   the plain dark slope behind the chapels' towers, and windows(), the tall ones nearest to us in the chapels' nave;
  *   forest()  the pines he runs through as the game begins: a tree is made inside the wide picture, and gone before it is out of it.
  * A tile layer that ends with the game's picture is side_layer's (sotn_ws.c).
@@ -602,11 +602,12 @@ static void clouds(const struct cloud *c, uint32_t e)
 #define OWN(l, r) ((l) <= 256 + CUT && (r) > -CUT)         /* the game lays something of it */
 #define A_TICKS 0x8003C998u
 static const struct cave {
-  uint8_t stage;
-  uint32_t wall, walls, brick, line, lines, foam, water, pools, tint, fall, falls;    /* each one's update function, its table; where its picture is in the page, its colour */
+  uint8_t stage, slot;                             /* the water's; the line it ends with is in the next one */
+  uint32_t wall, walls, brick, line, lines, foam, water, pools, tint, fall, falls;    /* each one's update function (0: there is none), its table; where its picture is in the page, its colour */
 } cave[] = {
-  { 0x09, 0x801C1844u, 0x8018133Cu, 0x80181140u, 0x801C12B0u, 0x80181150u, 0x8018112Cu, 0x801C15F8u, 0x8018124Cu, 0x201000, 0x801C3FB0u, 0x80181570u },
-  { 0x29, 0x801C5364u, 0x80181280u, 0x80181084u, 0x801C4DD0u, 0x80181094u, 0x80181070u, 0x801C5118u, 0x80181190u, 0x180810, 0x801C7A3Cu, 0x801814BCu },
+  { 0x09, 0x9D, 0x801C1844u, 0x8018133Cu, 0x80181140u, 0x801C12B0u, 0x80181150u, 0x8018112Cu, 0x801C15F8u, 0x8018124Cu, 0x201000, 0x801C3FB0u, 0x80181570u },
+  { 0x29, 0x9D, 0x801C5364u, 0x80181280u, 0x80181084u, 0x801C4DD0u, 0x80181094u, 0x80181070u, 0x801C5118u, 0x80181190u, 0x180810, 0x801C7A3Cu, 0x801814BCu },
+  { 0x1B, 0x9B, 0, 0, 0, 0x8019D1D4u, 0x80180830u, 0x8018080Cu, 0x8019D51Cu, 0x8018092Cu, 0x201000, 0, 0 },       /* Scylla */
 };
 /* a textured quad, 12 words: all but its x's and u's */
 static void quad(uint32_t *o, uint32_t cmd, uint32_t rgb, int y0, int y1, int v0, int v1, int pal, uint32_t page)
@@ -640,8 +641,10 @@ static int wall(const struct cave *c, uint32_t e, int from, int to, uint32_t *w,
 {
   int inv = c->stage == 0x29, sx = scroll(0), sy = scroll(1), low = 224, n = 0, i;
   int top = inv ? 99 - (sy + 256 - (int32_t)r32(A_TILEMAP + 0x48)) / 4 : 88 - sy / 4;    /* it goes by a quarter as fast as the room, and is 70 rows high */
-  uint32_t rgb = 0x808080, t = r32(A_TICKS), o[12];
-  if (!inv && (t & 0x80))                          /* a glimmer */
+  uint32_t rgb = 0x808080, t = r32(A_TICKS), p = first_prim(e), o[12];
+  if (!inv && !HIDDEN(p))                          /* a glimmer, as the game's own piece has it: at a door the clock it goes by runs on, and the wall stands still (0.36) */
+    rgb = r32(p + 4) & 0xFFFFFF;
+  else if (!inv && (t & 0x80))
     rgb += 0x010001 * (t & 0x40 ? 0x3F - (t & 0x3F) : t & 0x3F);
   for (i = 0; i < r8(e + 0x31); i++) {
     uint32_t q = c->walls + 8 * (r8(e + 0x30) + i);
@@ -741,20 +744,20 @@ static void caverns(const struct cave *c)
   int side, n, gx = went(0);
   for (side = 0; side < 2; side++) {
     int lo = side ? right : -m, hi = side ? 256 + m : left, from = side ? 256 + CUT : -m - shake_x, to = side ? 256 + m - shake_x : -CUT;
-    for (e = 0; (e = next_thing(e, c->wall)); )    /* over the game's in the strip: near the room's left end that begins with columns of another picture */
+    for (e = 0; c->wall && (e = next_thing(e, c->wall)); )      /* over the game's in the strip: near the room's left end that begins with columns of another picture */
       add_last(0x18, lo, hi, w, wall(c, e, side ? right - shake_x : from, side ? to : left - shake_x, w, most));
     if (side)
       to += gx;
     else
       from += gx;
     for (e = 0; (e = next_thing(e, c->line)); )
-      add_first(0x9E, lo, hi, w, line(c, e, from, to, w, most));
+      add_first(c->slot + 1, lo, hi, w, line(c, e, from, to, w, most));
     for (e = 0; (e = next_thing(e, c->water)); ) {
       w[0] = 0xE1000000u;
       n = water(c, e, from, to, w + 1, most);
-      add_first(0x9D, lo, hi, w, n ? n + 1 : 0);
+      add_first(c->slot, lo, hi, w, n ? n + 1 : 0);
     }
-    for (e = 0; (e = next_thing(e, c->fall)); )
+    for (e = 0; c->fall && (e = next_thing(e, c->fall)); )
       add_first(0xC0, lo, hi, w, falls(c, e, 0, lo, hi, w, most));
   }
 }
@@ -985,6 +988,9 @@ int sotn_back_list(uint32_t ot, int margin, const struct sotn_back **out)
     break;
   case 0x29:                           /* Reverse Caverns */
     caverns(&cave[1]);
+    break;
+  case 0x1B:                           /* Scylla's rooms */
+    caverns(&cave[2]);
     break;
   case 0x41:                           /* Castle Entrance, the first visit */
     forest();

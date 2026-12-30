@@ -13,6 +13,7 @@
   load(m[1]);
   window.__ram = load;
   window.__poke = function(addr, v){ var o = addr & 0x1FFFFF; ram[o] = v & 255; ram[o+1] = v >> 8 & 255; ram[o+2] = v >> 16 & 255; ram[o+3] = v >>> 24; };
+  if (/map=0/.test(location.search)) window.__poke(0x8013AED0, 0);   // 0.36: he is where the game has no map (the dream), from the page's first look on
   if (/walk=1/.test(location.search)) setInterval(function(){ var a = 0x730B0, v = ram[a] + 1; ram[a] = v & 255; }, 2000);
   function a(addr){ return addr & 0x1FFFFF; }
   window.XenoLink = {

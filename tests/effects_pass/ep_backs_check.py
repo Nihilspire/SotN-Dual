@@ -1,9 +1,10 @@
 """A core that checks core/ws/sotn_back.c by itself. ep_backs.py reads the console's RAM once a frame is over, and that isn't quite what a list was made from: it can lie in the middle of the next frame, and some
 numbers change later in the tick. So this puts a check into a COPY of sotn_back.c: as each list is drawn, all that is worked out from the game's numbers (the clouds, the caverns' wall, water, line and falls, the
-nave's windows, the pines) is worked out for the game's own picture too and laid beside the pieces in that very list. ep_backs.py's rooms and scenes, its walk and its jolts are then played on that core.
+nave's windows, the pines) is worked out for the game's own picture too and laid beside the pieces in that very list. ep_backs.py's rooms and scenes, its walk and its jolts are then played on that core,
+and so are the recordings of the playthrough where something is worked out (../playthrough; the only way into Scylla's rooms, which are there as long as she lives).
   python3 -B ep_backs_check.py             after ../sotn_build_host.sh; three minutes
   python3 -B ep_backs_check.py arm         on the phone's recompiler, after ../build_arm.sh too, with ~/sotn-work/host_arm in place (README); about eight minutes
-  BACK=file: another sotn_back.c (a fault has to show); a word more (rooms, scenes, walk, shake): that part alone. JOBS=n
+  BACK=file: another sotn_back.c (a fault has to show); a word more (rooms, scenes, walk, shake, play): that part alone; after play the names of recordings: only those. JOBS=n
 Found by it (0.28): the caverns' water stood a step of the camera off while he ran, up to 8 columns of the strip twice as blue or not at all; every look at rest had been clean."""
 import collections, glob, os, re, shutil, subprocess, sys, time
 import ep_backs
@@ -18,7 +19,7 @@ CHECK = r'''
 static uint32_t chk_g[CHK][12], chk_w[CHK * 12];
 static int chk_x(uint32_t v) { return (int16_t)v; }
 static int chk_y(uint32_t v) { return (int16_t)(v >> 16); }
-/* the game also sends pieces of no width or no height, and clouds above or below the picture; near the room's left end its far wall begins with columns of another picture */
+/* the game also sends pieces of no width or no height, and clouds above or below the picture, and it leaves out a window's piece that lies below it; near the room's left end its far wall begins with columns of another picture */
 static int chk_some(const uint32_t *w, int words, int kind)
 {
   int a, b;
@@ -26,6 +27,7 @@ static int chk_some(const uint32_t *w, int words, int kind)
   if (kind == 0 && rs16(A_TILEMAP + 0x0A) < 96 && chk_x(w[1]) <= -14) return 0;
   a = chk_y(w[1]); b = chk_y(w[7]);
   if (kind == 6 && ((a < b ? a : b) >= 240 || (a > b ? a : b) <= 0)) return 0;
+  if (kind == 4 && (a < b ? a : b) >= 240) return 0;
   return chk_x(w[1]) != chk_x(w[4]) && chk_y(w[4]) != chk_y(w[7]);
 }
 static int chk_gone;       /* the rows of pines that don't stand where their list says, as he was set down in the middle of the forest: nothing is worked out for those */
@@ -34,12 +36,12 @@ static uint32_t chk_still(const uint32_t *w, int j, int words) { return words ==
 static int chk_list(uint32_t ot, int kind)
 {
   static const struct { int slot, cmd, words; } K[] = { { 0x18, 0x3C, 12 }, { 0x9E, 0x3F, 12 }, { 0x9D, 0x62, 3 }, { 0xC0, 0x3F, 12 }, { 0x56, 0, 12 }, { 0, 0x3C, 12 }, { 0, 0, 12 } };
-  uint32_t a = ot & 0x1FFFFF, base = a, next = 0; int seq, slot = -1, n = 0, k;
+  uint32_t a = ot & 0x1FFFFF, base = a, next = 0; int seq, slot = -1, n = 0, k, water = stage == 0x1B ? 0x9B : 0x9D, at = kind == 1 ? water + 1 : kind == 2 ? water : K[kind].slot;
   for (seq = 0; seq < 20000; seq++, a = next & 0x1FFFFF) {
     uint32_t tag = r32(a), off = a - base; int cmd = r8(a + 7), page = r32(a + 24) >> 16; next = tag & 0xFFFFFF;
     if (off < OT_SIZE && !(off & 3)) slot = off >> 2;
     else if ((int)(tag >> 24) == K[kind].words && n < CHK &&
-             (kind < 5 ? slot == K[kind].slot : kind == 5 ? slot >= 0x3A && slot <= 0x3F && (page == 0x0E || page == 0x0F) && !(chk_gone >> ((0x3F - slot) >> 1) & 1) : (slot == 0x18 || slot == 0x1C) && page != 0x16) &&
+             (kind < 5 ? slot == at : kind == 5 ? slot >= 0x3A && slot <= 0x3F && (page == 0x0E || page == 0x0F) && !(chk_gone >> ((0x3F - slot) >> 1) & 1) : (slot == 0x18 || slot == 0x1C) && page != 0x16) &&
              (K[kind].cmd ? cmd == K[kind].cmd : (cmd & 0xFD) == 0x3C && (kind == 6 || page == 0x0F || page == 0x2F))) {
       for (k = 0; k < K[kind].words; k++) chk_g[n][k] = r32(a + 4 + 4 * k);
       n += chk_some(chk_g[n], K[kind].words, kind);
@@ -52,7 +54,7 @@ static int chk_list(uint32_t ot, int kind)
  * if one is off, the first such piece: G the game's or O ours, its first corner and its last, its picture's place, palette and page */
 static void check(uint32_t ot)
 {
-  static FILE *f; static uint8_t was[2][400]; static int step; uint8_t is[400]; char used[CHK]; int kind, i, j, q, n, k, before = 0, cv = cave[0].stage == stage ? 0 : cave[1].stage == stage ? 1 : -1;
+  static FILE *f; static uint8_t was[3][400]; static int step; uint8_t is[400]; char used[CHK]; int kind, i, j, q, n, k, before = 0, cv = cave[0].stage == stage ? 0 : cave[1].stage == stage ? 1 : cave[2].stage == stage ? 2 : -1;
   i = step; step = abs(went(0)) > 32 || abs(went(1)) > 32;
   if (i || step) return;             /* the test has set him down somewhere: in play the camera never goes so far in a tick, and the things of the place before are still there */
   if (!f) { char nm[64]; sprintf(nm, "/tmp/backchk_%d.txt", (int)getpid()); f = fopen(nm, "a"); }
@@ -97,7 +99,8 @@ static void check(uint32_t ot)
   fflush(f);
 }
 '''
-PARTS = ('rooms', 'scenes', 'walk', 'shake'); WORKED = (6, 9, 0xB, 0x1F, 0x26, 0x29, 0x2B, 0x41)              # the stages with something worked out: the jolts are played there alone
+PARTS = ('rooms', 'scenes', 'walk', 'shake', 'play'); WORKED = (6, 9, 0xB, 0x1F, 0x26, 0x29, 0x2B, 0x41)      # the stages with something worked out: the jolts are played there alone
+PLAYED = ('scyllas', 'caverns', 'rcaverns', 'chapel', 'antichapel', 'keep', 'entrance', 'dracula'); PLAY = os.path.expanduser(os.environ.get('PLAY', '~/sotn-work/play')) + '/'
 def build(arm):
     """the copy of ~/sotn-work/b with the check in it, and its core"""
     if not os.path.isdir(HOME + '/b/work/host/obj'): sys.exit('build first: bash ../sotn_build_host.sh')
@@ -109,7 +112,7 @@ def build(arm):
     q = subprocess.run(['nice', 'bash', '%s/tests/build_%s.sh' % (COPY, kind)], env={**os.environ, 'ROOT': COPY}, capture_output=True, text=True)
     if q.returncode or 'BUILT' not in q.stdout: sys.exit((q.stdout + q.stderr)[-3000:])
     out = HOME + ('/host_chk_arm' if arm else '/host_chk'); os.makedirs(out, exist_ok=True); shutil.copy('%s/work/%s/libpcsx_rearmed.so' % (COPY, kind), out)
-    for n in ('drive', 'drive.arm') if arm else ('drive',): shutil.copy((HOME + '/host_arm/' if arm else HOME + '/b/work/host/') + n, out)
+    for n in ('drive', 'drive.arm') if arm else [n for n in ('drive', 'watch') if os.path.exists(HOME + '/b/work/host/' + n)]: shutil.copy((HOME + '/host_arm/' if arm else HOME + '/b/work/host/') + n, out)
     return os.path.basename(out)
 def summary(F):
     T = collections.defaultdict(collections.Counter); bad = collections.defaultdict(list)
@@ -126,7 +129,9 @@ def summary(F):
 if __name__ == '__main__':
     A = sys.argv[1:]; arm = 'arm' in A; host = build(arm); t0 = time.time(); wrong = 0; [os.remove(f) for f in glob.glob(NOTES % '*')]
     for part in [p for p in PARTS if p in A] or PARTS:
+        steps = [n for n in PLAYED if os.path.exists(PLAY + n + '.rec') and (n in A or not set(A) & set(PLAYED))] if part == 'play' and not arm else []
+        if part == 'play' and not steps: print('play: no recordings' if not arm else 'play: not on the phone\'s recompiler'); continue
         at = sorted({'%x:%d' % f[:2] for f in ep_backs.flights() if f[0] in WORKED}) if part == 'shake' else []
-        q = subprocess.run([sys.executable, '-B', HERE + '/ep_backs.py', part, *at], env={**os.environ, 'HOST': host}, capture_output=True, text=True); F = glob.glob(NOTES % '*')
+        q = subprocess.run([sys.executable, '-B', HERE + '/../playthrough/watch.py', 'play', *steps] if steps else [sys.executable, '-B', HERE + '/ep_backs.py', part, *at], env={**os.environ, 'HOST': host}, capture_output=True, text=True); F = glob.glob(NOTES % '*')
         said = (q.stdout.strip() or q.stderr.strip() or 'nothing').split('\n'); print('%s (%.0f s): %s ... %s' % (part, time.time() - t0, said[-1][:100], said[-1].split(': ')[-1])); n, off = summary(F); wrong += off or not n or q.returncode != 0; [print(l) for l in said[:-1] if q.returncode]; print('%s: %d lists, %s' % (part, n, '%d OFF' % off if off else 'all exact' if n else 'NOTHING CHECKED')); [os.remove(f) for f in F]
     sys.exit(bool(wrong))

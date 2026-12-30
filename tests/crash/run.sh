@@ -10,6 +10,7 @@
 # 4. jni/crashlog.c built for the phone with the app's own android-clang, in the folder the app was built in (this one once setup.sh
 #    has run here, else tests/sotn_build_apk.sh's; SOTN_BUILD names another), into a library of its own with -z defs: it compiles for
 #    arm64, needs nothing beyond libc and libdl, and exports Native.crashInstall.
+# 5. (0.35) jni/cardsig.c with the host gcc: Android's signal about a card, in children that are really sent it; and built for the phone.
 set -e
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 D="$(cd "$HERE/../.." && pwd)"
@@ -75,5 +76,14 @@ if [ -f "$B/toolchain/android-clang" ] && [ -d "$B/third_party/bionic" ]; then
   echo "     needs from libc/libdl: $(nm -D --undefined-only "$L" | awk '{print $2}' | tr '\n' ' ')"
 else
   echo "(run bash setup.sh first for this one: the phone build check skipped)"
+fi
+echo "== 5. jni/cardsig.c: a card that goes out ($CC, then the phone's)"
+J=/usr/lib/jvm/java-17-openjdk-amd64/include
+"$CC" -O1 -g -Wall -pthread -I$J -I$J/linux -o "$W/native/cardsigtest" "$HERE/cardsigtest.c"
+"$W/native/cardsigtest"
+if [ -n "${ACC:-}" ]; then
+  L="$W/android/libcardsig.so"
+  sh "$ACC" -O2 -w -shared -I$J -I$J/linux "$D/app/jni/cardsig.c" -o "$L" -Wl,-soname,libcardsig.so -lc -Wl,-z,max-page-size=16384 -Wl,-z,defs
+  [ "$(nm -D "$L" | grep -cE ' T Java_com_jack_sotndual_Native_card(Asked|Not)$')" = 2 ] && echo "ok   built for the phone, and exports cardAsked and cardNot" || { echo "FAIL Native.cardAsked and cardNot not exported"; exit 1; }
 fi
 echo "== all crash tests passed"

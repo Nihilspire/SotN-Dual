@@ -49,6 +49,7 @@ extern char CdromId[10];
 #define A_NODRAW2    0x800973ECu          /* D_800973EC: the menu is shown, RenderTilemap skipped */
 #define A_ROOMS      0x8003C784u          /* g_api.rooms (RoomHeader[]) */
 #define A_LAYERS     0x8003C794u          /* g_api.tileLayers (RoomDef[]: fg, bg LayerDef*) */
+#define A_STAGE      0x800974A0u
 #define OVL_START    0x80180000u
 #define OVL_END      0x80200000u
 #define HUD_SLOT     0x1F0
@@ -88,7 +89,13 @@ static uint16_t order_idx[MAXT];
 static uint16_t slot_first[0x201];      /* tiles of slot s: order_idx[slot_first[s] .. slot_first[s+1]) */
 static uint32_t slot_e1[0x200];         /* the E1 word of the DR_MODE RenderTilemap put in slot s */
 static int ntiles;
-static int in_frame, pend_slot = -1, pend_dr, hud_moved, held_on;
+static int in_frame, pend_slot = -1, pend_dr, held_on;
+static int hud_moved, hud_dx;           /* the list is in the status display's slots; how far what comes now is moved */
+#define HUD_UNSET 1
+static int hud_at = HUD_UNSET;          /* where the display stands in this frame: -shown_m, or up to 0 under a talk's window */
+static int veiled;                      /* the packet before this one went into VRAM only */
+static int cur_stage, cur_slot;         /* the slot of the list that what comes is in, -1 none yet */
+static int passed;                      /* the side tiles of the slots before this one are sent */
 static uint32_t ot_base;
 static uint32_t cur_left, cur_top;      /* the room, in screens */
 static uint32_t rooms, layers, cur_tiledef;
@@ -118,6 +125,21 @@ static void add_tile(int order, int tpbase, int semi, int clut_alt, int x, int y
   t->w[1] = (uint32_t)(uint16_t)y << 16 | (uint16_t)x;
   t->w[2] = (uint32_t)clut << 16 | (uint32_t)(g & 0xF0) << 8 | (uint8_t)(g << 4);
   t->flip = flip;
+}
+
+/* The ends of the room the camera stands in, and its left one on the map (0.36). At some doors a script makes the room a screen or two shorter from
+ * behind as he goes out, to set it right on the map: the red ones at the back of both Outer Walls, the ways out of the chapels' towers and of the Clock Tower.
+ * While the picture fades out the bounds then leave out the very screen the camera stands in, and the border went over up to half of the game's own picture. So
+ * the last ones it stood within count, until it stands within new ones: the next room's. */
+static struct { int x, w; uint32_t left; } room;
+static void room_ends(void)
+{
+  int sx = rs16(A_TILEMAP + 0x0A), x = rs32(A_TILEMAP + 0x3C), w = rs32(A_TILEMAP + 0x44), in = x <= sx && sx + 256 <= w;
+  if (!in && room.x <= sx && sx + 256 <= room.w)
+    return;
+  room.x = x < sx ? x : sx;             /* within none (a state loaded at such a door): no border goes over the game's picture */
+  room.w = w > sx + 256 ? w : sx + 256;
+  room.left = r32(A_TILEMAP + 0x2C);
 }
 
 /* the foreground tile at stage tile (gx, gy) from the room there, if it isn't this room; 0 = none. Only a room drawn
@@ -215,17 +237,18 @@ static int unpainted(uint32_t layout, int tw, int th, int l, int r)
   return 1;
 }
 
-static void build_side_tiles(void)
+static void build_side_tiles(int shows)
 {
   int camx = rs32(A_CAMX), camy = rs32(A_CAMY), k, s, tw, th, how, ends, from, to;
   uint32_t f;
   uint16_t count[0x201];
   ntiles = 0;
-  if (rs32(A_GAMESTATE) != 2 || r32(A_NODRAW1) || r32(A_NODRAW2))
+  memset(slot_first, 0, sizeof slot_first);
+  if (!shows)
     return;
   rooms = r32(A_ROOMS);
   layers = r32(A_LAYERS);
-  cur_left = r32(A_TILEMAP + 0x2C);
+  cur_left = room.left;
   cur_top = r32(A_TILEMAP + 0x30);
   cur_tiledef = r32(A_TILEMAP + 4);
   f = r32(A_TILEMAP + 0x1C);
@@ -329,6 +352,20 @@ static int fx_fall(uint32_t fg, uint32_t td, int tw, int x, int y)
   return k <= 8 && ((a >= 0 && ka == 0) || (b < tw && kb == 0));
 }
 
+/* does the water go over an edge there: air beside the tile and a fall under it (down: 1, upside down -1)? The bend is drawn as a slope, and the light's surface went on over it into the air. Two
+ * places in the long river room of the caverns and their twins in the reversed ones. 0.36 */
+static int fx_edge(uint32_t fg, uint32_t td, int tw, int th, int x, int y, int down)
+{
+  uint32_t a = fg + 2 * (y * tw + x);
+  int k;
+  if (!(x > 0 && !tile_kind(td, r16(a - 2))) && !(x + 1 < tw && !tile_kind(td, r16(a + 2))))
+    return 0;
+  if (y + down < 0 || y + down >= th)
+    return 0;
+  k = tile_kind(td, r16(a + 2 * down * tw));
+  return k >= 2 && k <= 4 && fx_fall(fg, td, tw, x, y + down);
+}
+
 static void fx_layer(int order, int kind)
 {
   int s;
@@ -351,6 +388,9 @@ static void fx_begin(int b)
   int tw = rs32(A_TILEMAP + 0x20) * 16, th = rs32(A_TILEMAP + 0x24) * 16, i, j, k, y;
   int inv = (r32(0x800974A0u) & 0x20) != 0, oy = ((int32_t)(sotn_gpu_ex(5) << 10)) >> 21, wet = 0;
   int j0 = -((shown_m + 15) / 16 + 1);
+  /* 0.36: one pool in each of the two caverns is drawn half a tile lower than the tiles he swims in (all the others begin a row under theirs). There the topmost tiles count as half full, or the
+   * light's surface lay over the game's as a second one */
+  int low = cur_stage == 0x09 ? cur_left == 8 && cur_top == 42 : cur_stage == 0x29 && cur_left == 55 && cur_top == 21;
   memset(m, 0, sizeof *m);
   fx_list = rs32(A_GAMESTATE) == 2 && !r32(A_NODRAW1) && !r32(A_NODRAW2);
   if (!fx_list) {
@@ -367,8 +407,8 @@ static void fx_begin(int b)
   for (k = 0; k < 16; k++) {
     uint32_t a = A_BGLAYERS + 0x30 * k;
     f = r32(a + 0x1C);
-    if ((f & LAYER_SHOW) && rs32(a + 0x28) <= 0)
-      fx_layer(rs32(a + 0x18), rs16(a + 0x0A) == sx && rs16(a + 0x0E) == sy && !(f & LAYER_WRAP_BG) ? K_WALL : K_FAR);
+    if ((f & LAYER_SHOW) && rs32(a + 0x28) <= 0)     /* a wall goes with the room: that is its way of scrolling (1), not only its place. 0.36: until then a sky was one too in a room of one screen, and at many rooms' left end */
+      fx_layer(rs32(a + 0x18), rs32(a + 0x2C) == 1 && rs16(a + 0x0A) == sx && rs16(a + 0x0E) == sy && !(f & LAYER_WRAP_BG) ? K_WALL : K_FAR);
   }
   if ((r32(A_TILEMAP + 0x1C) & LAYER_SHOW) && rs32(A_TILEMAP + 0x28) <= 0)
     fx_layer(rs32(A_TILEMAP + 0x18), K_WALL);
@@ -380,7 +420,7 @@ static void fx_begin(int b)
         if (tx < 0 || tx >= tw || ty < 0 || ty >= th)
           continue;
         k = tile_kind(td, r16(fg + 2 * (ty * tw + tx)));
-        if (k >= 2 && k <= 4 && fx_fall(fg, td, tw, tx, ty))
+        if (k >= 2 && k <= 4 && (fx_fall(fg, td, tw, tx, ty) || fx_edge(fg, td, tw, th, tx, ty, inv ? -1 : 1)))
           k = 0;
         if (k >= 2 && k <= 4) {
           /* how far to the surface, in half tiles, from this tile's top (inverted: its bottom) plus one; 255: rock over it */
@@ -392,11 +432,12 @@ static void fx_begin(int b)
             if (y < 0 || y >= th || n > 200) break;          /* the room's edge: no surface in this room */
             t = tile_kind(td, r16(fg + 2 * (y * tw + tx)));
             if (t >= 2 && t <= 4 && fx_fall(fg, td, tw, tx, y)) t = 0;
-            if (t == 0) { d = n; break; }
+            if (t == 0) { d = n - low; break; }
             if (t == 1 || t == 5) break;
             n += 2;
           }
           if (d > 254) d = 255;
+          if (!d && k == 2) k = half;                        /* only with low */
         }
         g[0] = k * 32;
         g[1] = d;
@@ -415,6 +456,7 @@ static void fx_begin(int b)
   m->h[10] = wet;
   m->h[11] = fx_low;                                         /* for the tests */
   m->h[12] = fx_top;
+  m->h[13] = r32(A_ENGSTEP) == 3;                            /* 0.36: he goes through a door, and the game darkens the room's colours: the lamps' light has to go with them */
   fx_cur = 0;
   fx_slot = 0;
   fx_e1 = 0;
@@ -468,6 +510,23 @@ static int fx_stone(int clut, int page)
       return 1;
   return 0;
 }
+/* 0.36: solid colours like a flame's that are none: the Axe Knight's orange boots and plume and his axe, and the golden Stone Skull. They count as lamps no more, or each one tints the wall
+ * round it. Known by their palettes, whose colours are the same wherever the stage has put them. */
+#define DULL 8                                              /* added to a figure's kind; to GameFx it is one with no light laid over it whose bit for "no lamp's" is set */
+static int fx_dull(int clut, int page)
+{
+  const uint16_t *vram = sotn_gpu_vram();
+  const uint8_t *c;
+  uint32_t h = 2166136261u;
+  int i;
+  if (!vram || page & 0x180)
+    return 0;
+  c = (const uint8_t *)fx_colours(vram, clut);
+  for (i = 0; i < 32; i++)
+    h = (h ^ c[i]) * 16777619u;
+  return h == 0xE9CD4C0Bu || h == 0x9696A326u || h == 0xB1A684A9u || h == 0x41719CF2u;
+}
+
 /* and where it lies among stone (at least two in five of the tiles it touches are solid) the game's own tiles have a hole, which the light would take
  * for a wall further back, with a shadow round it: what the stone covers for the most part is solid too. 1 when it lies so: no shadow falls on it then,
  * or a line would flicker over it each time it has moved a tile further. */
@@ -563,6 +622,8 @@ static void fx_packet(uint32_t addr, const uint32_t *w, int len)
       mode = M_SEE | ((abr == 1 || abr == 3) && bw < 96 && bh < 96 ? fx_slot < LAMP_Z ? M_GLOW | M_LAMP : M_GLOW : 0) | (cmd & 4 ? M_SOLID_TOO : 0);
     else if (k == K_SPRITE && (cmd & 4) && len > 2 && fx_stone(w[2] >> 16 & 0x7FFF, page))
       k = fx_fill(bx, by, bw, bh) || fx_slot > fx_me ? K_FRONT : K_WALL;
+    else if (k != K_FAR && (cmd & 4) && len > 2 && fx_dull(w[2] >> 16 & 0x7FFF, page))
+      k |= DULL;
   }
   fx_kind_as(k, mode);
 }
@@ -655,6 +716,15 @@ static void send_slot(int s)
   view(1, 3);
 }
 
+/* A slot the game has nothing in isn't in its list, so its place is passed unseen. The side tiles that belong there come as the next one begins (0.36; until then they
+ * didn't come at all: a tile out of a page that nothing else on the screen is from was missing beside the game's picture, and came in at its edge). to: all before this slot. */
+static void send_skipped(int to)
+{
+  for (; passed < to; passed++)
+    if (slot_first[passed + 1] > slot_first[passed])
+      send_slot(passed);
+}
+
 /* 0.28: a backdrop's missing piece, at its depth, into its strip of the wide frame only; to the light it is what the game's own pieces there are */
 static void send_back(const struct sotn_back *b)
 {
@@ -669,16 +739,104 @@ static void send_back(const struct sotn_back *b)
   view(1, 3);
 }
 
+/* The status display is moved to the wide picture's left edge, and Dracula's life bar in the prologue to the right one (0.36: until then it went left with the rest of
+ * Richter's display, into the fight, and showed at the edge before that, where the game has it wait 48 columns further out): the only thing from page 0x1B
+ * on that side (sotn-decomp dra/5F60C.c, DrawRichterHud). */
+static void hud_to(int dx)
+{
+  if (dx != hud_dx)
+    view(0, dx);
+  hud_dx = dx;
+}
+static int boss_bar(const uint32_t *w, int len)
+{
+  return len >= 12 && (w[0] >> 26) == 0x3C >> 2 && (w[5] >> 16 & 0x1F) == 0x1B && (int16_t)w[1] >= 200;
+}
+
+/* Is there a talk's window over the status display (0.36)? It has the PS1's place, columns 4 to 247, so beside it the left end of a display at the wide
+ * picture's edge showed. While there is one the display goes under it, to its PS1 place, and back afterwards. The window is the plain quad in the slots above it. */
+static int talk_window(void)
+{
+  uint32_t a = ot_base + 4 * (HUD_SLOT + 1), tag;
+  int i;
+  for (i = 0; i < 400; i++, a = tag & 0x1FFFFF) {
+    tag = r32(a);
+    if (tag >> 24 >= 8 && (r8(a + 7) & 0xFC) == 0x38) {
+      int l = rs16(a + 8), t = rs16(a + 10), r = rs16(a + 16), b = rs16(a + 26);
+      if (l > 0 && l < 32 && r > 224 && r < 256 && t < 51 && b > 19)
+        return 1;
+    }
+    if (tag & 0x800000)
+      break;
+  }
+  return 0;
+}
+
+/* The flash of a spell or a blow that holds the game for some frames (g_GameEngineStep 5) is a list of one plain rectangle, while all that was drawn before stays in RAM as it was
+ * (0.36: tiles and backdrops were laid over it beside the game's columns). Is there no more than one thing in this list? */
+static int one_thing(uint32_t a)
+{
+  uint32_t tag;
+  int i, n = 0;
+  for (i = 0; i < 4096; i++, a = tag & 0x1FFFFF) {
+    tag = r32(a);
+    if (tag >> 24 && r8(a + 7) < 0xE0 && ++n > 1)
+      return 0;
+    if (tag & 0x800000)
+      break;
+  }
+  return 1;
+}
+
+/* Two things that go over the picture's whole height and are meant to go on to its edges (0.36); plain quads, w[1] w[3] w[5] w[7] their corners.
+ *   The dark the prologue begins with opens to both sides of Richter (sotn-decomp st/st0/title_card.c): one side of each half stands at the picture's edge, column 0 or 256, all the
+ *     time. The other goes on past it, so in a wide picture the half would turn round and cover the strip it has just opened. The wide copy gets its own half, to its own edge.
+ *   The light that spreads from the switch in the Catacombs' spike room (st/cat/e_spike_room_light_switch.c) stops once it is out of the game's picture: the rest of the strip stayed dark
+ *     for nine frames. It goes on as bright as it is there. Two more things lie in its slot and are left as they are: the switch's own gleam, which gets darker upward and downward, and
+ *     the light once it has filled the room, one quad over the whole picture, which the renderer stretches like any other. */
+static void to_edges(const uint32_t *w, int len)
+{
+  uint32_t o[8];
+  int l, r;
+  if (len < 8 || w[0] >> 26 != 0x38 >> 2 || !(cur_stage == 0x1F ? cur_slot == 0xB0 : cur_stage == 0x03 && cur_slot == 0xD1))
+    return;
+  memcpy(o, w, sizeof o);
+  l = (int16_t)w[1];
+  r = (int16_t)w[3];
+  if (cur_stage == 0x1F) {
+    if ((l && r != 256) || (w[0] ^ w[2]) & 0xFFFFFF)          /* the two that fade from the one to the other are right as they are */
+      return;
+    if (!l) l = -shown_m;
+    if (r == 256) r += shown_m;
+  } else {
+    if ((w[0] ^ w[4]) & 0xFFFFFF || (!l && r == 256) || (r < 0 ? r <= -shown_m : r < 256 || r >= 256 + shown_m))
+      return;
+    l = r;
+    r = r < 0 ? -shown_m : 256 + shown_m;
+    o[0] = (w[0] & 0xFF000000u) | (w[2] & 0xFFFFFF);
+    o[4] = w[6];
+  }
+  o[1] = (w[1] & 0xFFFF0000u) | (uint16_t)l;
+  o[3] = (w[3] & 0xFFFF0000u) | (uint16_t)r;
+  o[5] = (w[5] & 0xFFFF0000u) | (uint16_t)l;
+  o[7] = (w[7] & 0xFFFF0000u) | (uint16_t)r;
+  view(1, 2);
+  gpulib_sotn_ws_prims(o, 8);
+  veiled = cur_stage == 0x1F;
+  view(1, veiled ? 1 : 3);
+}
+
 void sotn_ws_list(uint32_t addr)
 {
   static int shaken;
   int b, framebuf = 0;
   in_frame = 0;
   pend_slot = -1;
-  if (hud_moved) {
-    view(0, 0);
-    hud_moved = 0;
-  }
+  hud_to(0);
+  hud_moved = 0;
+  if (veiled)
+    view(1, 3);
+  veiled = 0;
   if (held_on) {
     view(6, 0);
     held_on = 0;
@@ -700,21 +858,30 @@ void sotn_ws_list(uint32_t addr)
       framebuf = b;
     }
   if (in_frame) {
-    build_side_tiles();
+    int play = rs32(A_GAMESTATE) == 2, shows = play && !r32(A_NODRAW1) && !r32(A_NODRAW2) && !one_thing(addr & 0x1FFFFF);
+    cur_stage = r32(A_STAGE);
+    cur_slot = -1;
+    passed = 0;
+    if (play)
+      room_ends();
+    build_side_tiles(shows);
     back_n = back_at = 0;
-    if (shown_m > 0 && rs32(A_GAMESTATE) == 2 && !r32(A_NODRAW1) && !r32(A_NODRAW2) && r32(A_GAMESTEP) <= 4)
+    if (shown_m > 0 && shows && r32(A_GAMESTEP) <= 4)
       back_n = sotn_back_list(addr, shown_m, &back);
+    b = play && talk_window() ? 0 : -shown_m;
+    if (hud_at == HUD_UNSET || abs(b - hud_at) <= 3)
+      hud_at = b;
+    else
+      hud_at += b > hud_at ? 3 : -3;
     if (fx_cfg) fx_begin(framebuf);
     /* framed (0.6): what lies outside the camera's bounds (g_Tilemap x .. width) is covered: a room narrower than the
      * wide view, or a boss's locked arena, gets borders */
     border_l = -shown_m;
     border_r = 256 + shown_m;
-    if (cfg_framed && rs32(A_GAMESTATE) == 2) {
-      int sx = rs16(A_TILEMAP + 0x0A), bx = rs32(A_TILEMAP + 0x3C), bw = rs32(A_TILEMAP + 0x44);   /* scrollX.i.hi: the camera in the room */
-      if (bw > bx) {
-        if (bx - sx > border_l) border_l = bx - sx;
-        if (bw - sx < border_r) border_r = bw - sx;
-      }
+    if (cfg_framed && play) {
+      int sx = rs16(A_TILEMAP + 0x0A);              /* scrollX.i.hi: the camera in the room */
+      if (room.x - sx > border_l) border_l = room.x - sx;
+      if (room.w - sx < border_r) border_r = room.w - sx;
     }
   }
 }
@@ -727,8 +894,12 @@ void sotn_ws_list(uint32_t addr)
  * Each border is framed as a panel: a band on its side by the room, on top and below, and the corner's filigree at the
  * two corners by the room. Drawn as textured quads (a sprite can't be mirrored); the texture page and window are put
  * back after, as the HUD expects them. */
-static int cfg_gilded;
-void sotn_ws_borders(int gilded) { cfg_gilded = !!gilded; }
+static int cfg_borders;                            /* 0 black, 1 this frame, 2 the borders out of the game's graphics (0.37), or this frame while there are none */
+void sotn_ws_borders(int kind)
+{
+  cfg_borders = kind < 0 || kind > 2 ? 0 : kind;
+  sotn_sides_borders(cfg_borders);
+}
 #define HUD_ART_HASH 0x5D6F53C1u
 #define ART_U 128                                  /* block 29's x 0 in page 0x1F */
 #define ART_CLUT 0x3DC3u
@@ -799,6 +970,11 @@ static void send_borders(void)
   int n = 0, m = shown_m, l = border_l > -m, r = border_r < 256 + m, gild;
   if (!l && !r)
     return;
+  if (cfg_borders == 2 && sotn_border_px) {        /* 0.37: a picture made once from the disc's graphics (the app); the renderer lays it in */
+    if (fx_cfg) fx_kind(K_FLAT);
+    view5(8, border_l, border_r, 0, 0);
+    return;
+  }
   if (l) {
     int w = border_l + m;
     buf[n++] = 0x60000000u;
@@ -811,7 +987,7 @@ static void send_borders(void)
     buf[n++] = (uint16_t)x;
     buf[n++] = (256u << 16) | (uint16_t)(256 + m - x);
   }
-  gild = cfg_gilded && art_ok();
+  gild = cfg_borders && art_ok();
   if (gild) {
     uint32_t e1 = sotn_gpu_ex(1), e2 = sotn_gpu_ex(2), e3 = sotn_gpu_ex(3), e4 = sotn_gpu_ex(4), e5 = sotn_gpu_ex(5);
     int oy = ((int32_t)(e5 << 10)) >> 21;          /* the drawing offset's y (11 bits, signed) */
@@ -847,6 +1023,9 @@ void sotn_ws_packet(uint32_t addr, const uint32_t *w, int len)
 {
   if (!in_frame)
     return;
+  if (veiled)
+    view(1, 3);
+  veiled = 0;
   if (held_piece(w, len)) {
     if (!held_on)
       view(6, 1);
@@ -859,10 +1038,18 @@ void sotn_ws_packet(uint32_t addr, const uint32_t *w, int len)
     view(6, 0);
     held_on = 0;
   }
-  while (back_at < back_n && (addr & 0x1FFFFF) == back[back_at].at)
+  while (back_at < back_n && (addr & 0x1FFFFF) == back[back_at].at) {
+    int s = back[back_at].slot;
+    if (pend_slot >= 0 && s > pend_slot) {
+      send_slot(pend_slot);
+      pend_slot = -1;
+    }
+    send_skipped(s);
     send_back(&back[back_at++]);
+  }
   ws_packet(addr, w, len);
   if (fx_cfg) fx_packet(addr, w, len);            /* after: side tiles or borders sent just now are drawn before this one */
+  to_edges(w, len);                               /* after: with the same label */
 }
 static void ws_packet(uint32_t addr, const uint32_t *w, int len)
 {
@@ -882,15 +1069,20 @@ static void ws_packet(uint32_t addr, const uint32_t *w, int len)
       return;
     }
   }
-  if (off >= 0x800 || (off & 3))
+  if (off >= 0x800 || (off & 3)) {
+    if (hud_moved && len > 0)
+      hud_to(boss_bar(w, len) ? shown_m : hud_at);
     return;
+  }
   off >>= 2;
+  send_skipped(off);
+  cur_slot = off;
+  passed = off + 1;
   if (off >= HUD_FIRST && off <= HUD_SLOT && !hud_moved) {
     send_borders();
-    view(0, -shown_m);
     hud_moved = 1;
   } else if (off == HUD_SLOT + 1 && hud_moved) {
-    view(0, 0);
+    hud_to(0);
     hud_moved = 0;
   }
   if (slot_first[off + 1] > slot_first[off]) {
@@ -1248,6 +1440,7 @@ void sotn_ws_config(int width, int popin)
 {
   cfg_w = width >= 256 && width <= 512 ? width & ~1 : 0;
   cfg_popin = popin;
+  sotn_sides_config(cfg_w);
 }
 
 /* 0.5, REWIND: in play, where the game draws both its frames each frame (VRAM x 0-511, y 0-255) */
@@ -1259,6 +1452,9 @@ void sotn_ws_loaded(void)
   popin_check = 1;
   in_frame = back_n = back_at = 0;
   pend_slot = -1;
+  room.w = 0;
+  hud_at = HUD_UNSET;
+  sotn_sides_loaded();
 }
 
 void sotn_ws_reset(void)
@@ -1266,7 +1462,10 @@ void sotn_ws_reset(void)
   popin_check = 1;                        /* a state may hold the edges moved, by another setting */
   in_frame = back_n = back_at = 0;
   pend_slot = -1;
-  hud_moved = 0;
+  hud_moved = hud_dx = 0;
+  hud_at = HUD_UNSET;
+  room.w = 0;
+  veiled = 0;
   held_on = 0;
   if (shown_w) {
     shown_w = shown_m = 0;
@@ -1274,6 +1473,7 @@ void sotn_ws_reset(void)
     gpulib_sotn_ws_set(0);
   }
   want_frames = 0;
+  sotn_sides_loaded();
 }
 
 int sotn_ws_tick(void)
@@ -1288,6 +1488,8 @@ int sotn_ws_tick(void)
     if (++want_frames >= 2) {               /* the mode has held a moment */
       shown_w = cfg_w;                      /* before: the shown width is worked out again inside */
       shown_m = (cfg_w - 256) / 2;
+      hud_moved = hud_dx = veiled = 0;
+      hud_at = HUD_UNSET;
       if (!gpulib_sotn_ws_set(cfg_w)) {
         shown_w = shown_m = 0;
         gpulib_sotn_ws_set(0);
@@ -1316,6 +1518,7 @@ int sotn_ws_tick(void)
 
 int sotn_ws_info(char *out, int n)
 {
-  return snprintf(out, n, "wide: setting %d, shown %d, side tiles %d, backdrops %d, pop-in margin %d (%d edges), rooms %s, camera margin %d\n",
-    cfg_w, shown_w, ntiles, shown_w ? back_n : 0, popin_m, is_sotn() ? popin_set(-1, popin_water) : 0, cfg_framed ? "framed" : "open", cam_m);
+  int sm, si = sotn_sides_info(&sm);
+  return snprintf(out, n, "wide: setting %d, shown %d, side tiles %d, backdrops %d, pop-in margin %d (%d edges), rooms %s, camera margin %d, borders %d, sides %d (%d)\n",
+    cfg_w, shown_w, ntiles, shown_w ? back_n : 0, popin_m, is_sotn() ? popin_set(-1, popin_water) : 0, cfg_framed ? "framed" : "open", cam_m, cfg_borders, sm, si);
 }

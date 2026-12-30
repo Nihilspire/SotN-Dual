@@ -37,9 +37,9 @@ final class GameFx {
     static final String HEADER = PREC + "varying vec2 vUv;\nuniform vec2 uT;\n";
     static final String VS = "attribute vec2 aPos;\nvarying vec2 vUv;\nvoid main(){ vUv = aPos * .5 + .5; gl_Position = vec4(aPos, 0., 1.); }\n";
     /** A pixel's label (sotn_ws.c): what it is, 0 far, 1 wall, 2 stone drawn over the player, 3 a figure, 4 a thing behind a wall (a backdrop, a tree at a window), 6 flat (HUD, borders, text); how much light the game
-     *  laid over it, 0 to 1; and how much of that comes from lamps, not from mist, a waterfall or a white fade. */
+     *  laid over it, 0 to 1; and how much of that comes from lamps, not from mist, a waterfall or a white fade; 1 for a figure whose colours look like fire and are none (0.36: gold, orange boots). */
     private static final String KIND = "float kind(float a){ return mod(floor(a * 255. + .5), 8.); }\nfloat glow(float a){ return floor((a * 255. + .5) / 16.) / 15.; }\n"
-            + "float shone(float a){ return glow(a) * (1. - mod(floor((a * 255. + .5) / 8.), 2.)); }\n";
+            + "float shone(float a){ return glow(a) * (1. - mod(floor((a * 255. + .5) / 8.), 2.)); }\nfloat dull(float a){ return step(7.5, a * 255.) * step(a * 255., 15.5); }\n";
     /** What each tile is, and how far a pixel lies under the water's surface (1000: under rock, -1: not water). */
     private static final String TILES = "uniform sampler2D uG;\nuniform vec3 uGrid;\n"        // the grid's corner in the picture; 1 in the inverted castle, whose water hangs from above
             + "vec2 cell(vec2 p, out float ty){ vec2 r = p - uGrid.xy, g = floor(r / 16.); ty = r.y - g.y * 16.; if (g.x < 0. || g.y < 0. || g.x > 31. || g.y > 15.) return vec2(0.);\n"
@@ -53,7 +53,7 @@ final class GameFx {
     static final String EMIT = HEADER + KIND + SHINE + "uniform sampler2D uA;\n"
             + "void main(){ vec4 a = texture2D(uA, vUv); float k = kind(a.a); vec3 c = a.rgb; vec2 s = shine(c);\n"
             + " float e = shone(a.a) * (.05 + .60 * smoothstep(.08, .40, c.r - c.b) * smoothstep(.45, .80, c.r));\n"
-            + " if (k > 5.5) e = 0.; else if (k > 2.5) e = e * .4 + max(s.x, s.y * .4) * .8; else if (k > .5) e += max(s.x * smoothstep(.55, .80, c.r - c.b), s.y * .1) * .16; else e += smoothstep(.25, .8, dot(c, vec3(.3, .55, .15))) * .022;\n"
+            + " if (k > 5.5) e = 0.; else if (k > 2.5) e = e * .4 + max(s.x, s.y * .4) * .8 * (1. - dull(a.a)); else if (k > .5) e += max(s.x * smoothstep(.55, .80, c.r - c.b), s.y * .1) * .16; else e += smoothstep(.25, .8, dot(c, vec3(.3, .55, .15))) * .022;\n"
             + " gl_FragColor = vec4(sqrt(c * min(e, 1.)), 1.); }\n";
     /** Light comes on within a third of a second and goes slowly, moved with the room: a flame's flicker doesn't pulse the wall. What was lit stays so for two
      *  frames more (A counts them), or a glow the game draws every other frame would blink the room thirty times a second (0.23). It goes on past the picture
@@ -69,17 +69,17 @@ final class GameFx {
     /** What casts a shadow. r: stone (it goes on under the HUD), g: figures, but not what shines itself; b: where none falls, on stone and round the HUD and the borders. */
     static final String MASK = HEADER + KIND + SHINE + TILES + "uniform sampler2D uA;\n"
             + "void main(){ vec4 a = texture2D(uA, vUv); float k = kind(a.a), ty; vec2 c = cell(vUv * uT, ty), s = shine(a.rgb);\n"
-            + " float r = (k > .5 && k < 2.5 || k > 5.5) && c.x > .5 && c.x < 1.5 ? 1. : 0.; gl_FragColor = vec4(r, k > 2.5 && k < 3.5 ? 1. - smoothstep(.1, .5, max(s.x, s.y)) : 0., k > 5.5 ? 1. : r, 1.); }\n";
+            + " float r = (k > .5 && k < 2.5 || k > 5.5) && c.x > .5 && c.x < 1.5 ? 1. : 0.; gl_FragColor = vec4(r, k > 2.5 && k < 3.5 ? 1. - smoothstep(.1, .5, max(s.x, s.y)) * (1. - dull(a.a)) : 0., k > 5.5 ? 1. : r, 1.); }\n";
     static final String BLUR = HEADER + "uniform sampler2D uA;\nuniform vec2 uStep;\nuniform float uGain;\n"
             + "vec3 g(float i){ vec3 c = texture2D(uA, vUv + uStep * i).rgb; return c * c; }\n"
             + "void main(){ vec3 s = g(0.) * .1995 + (g(1.) + g(-1.)) * .1760 + (g(2.) + g(-2.)) * .1210 + (g(3.) + g(-3.)) * .0648 + (g(4.) + g(-4.)) * .0270 + (g(5.) + g(-5.)) * .0114;\n"
             + " gl_FragColor = vec4(sqrt(min(s * uGain, 1.)), 1.); }\n";
     static final String FINAL = HEADER + KIND + SHINE + TILES
-            + "uniform sampler2D uA, uM, uL1, uL2, uL3, uL4;\nuniform vec4 uOn;\nuniform vec3 uTint;\nuniform vec2 uCam;\nuniform vec4 uPad;\nuniform float uLevel, uTick, uFade;\n"   // uOn: light, water, shadow, air
+            + "uniform sampler2D uA, uM, uL1, uL2, uL3, uL4;\nuniform vec4 uOn;\nuniform vec3 uTint;\nuniform vec2 uCam;\nuniform vec4 uPad;\nuniform float uLevel, uTick, uFade, uGo;\n"   // uOn: light, water, shadow, air; uGo: how much of the lamps' light is left as a door darkens the picture
             + "float hash(vec2 p){ p = fract(p * vec2(.1031, .1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\n"
             + "float noise(vec2 p){ vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }\n"
             + "float lum(vec3 c){ return dot(c, vec3(.3, .55, .15)); }\n"
-            + "vec3 glare(sampler2D s, vec2 v){ vec3 c = texture2D(s, v * uPad.xy + uPad.zw).rgb; return c * c; }\n"
+            + "vec3 glare(sampler2D s, vec2 v){ vec3 c = texture2D(s, v * uPad.xy + uPad.zw).rgb; return c * c * uGo; }\n"
             + "float near(sampler2D s, vec2 v){ return lum(texture2D(s, v * uPad.xy + uPad.zw).rgb); }\n"
             + "float slope(vec2 v, vec2 d, float k, float l){ vec4 m = texture2D(uA, v - d), n = texture2D(uA, v + d); return (abs(kind(m.a) - k) < .5 ? lum(m.rgb) : l) - (abs(kind(n.a) - k) < .5 ? lum(n.rgb) : l); }\n"
             + "float caustic(vec2 p){ float t = uTick * .02; p *= vec2(.13, .21); float d = noise(p + vec2(t, t * .6)) - noise(p * 1.35 + vec2(7. - t * .8, t * .7)); d = 1. - abs(d) * 4.; return d > 0. ? d * d * d * (.3 + .7 * noise(p * .4 + 9.)) : 0.; }\n"
@@ -152,7 +152,7 @@ final class GameFx {
     /** The light's own size: EDGE more than the picture on every side, and a multiple of 16: halved four times it stays exact, or alternate rows would weigh more and a thin bright line blink as the room scrolls (0.23). */
     private static final int EDGE = 32;
     private int lw, lh;
-    private int uET, uHT, uHShift, uHKeep, uHL, uMT, uMGrid, uBT, uBStep, uBGain, uFT, uFGrid, uFOn, uFTint, uFCam, uFPad, uFLevel, uFTick, uFFade, uSS, uSK;
+    private int uET, uHT, uHShift, uHKeep, uHL, uMT, uMGrid, uBT, uBStep, uBGain, uFT, uFGrid, uFOn, uFTint, uFCam, uFPad, uFLevel, uFTick, uFFade, uFGo, uSS, uSK;
     private boolean made, have;
     /** The picture that was lit last: its brightness at every fifth pixel (seen[at]; the other is the next one's). kept: it may stay up while the game loads (light()). */
     private final byte[][] seen = { new byte[103 * 48], new byte[103 * 48] };
@@ -168,6 +168,8 @@ final class GameFx {
     // ------------------------------------------------------------------ the room's mood
     private int room = -1, inRoom, camX, camY, wasX, wasY, gx, gy, inv, tick;
     private float mean, level = .8f;
+    /** The picture's light before a door began to darken it, 0 in the next room. The lamps' goes down with it: until 0.35 it stayed for up to 14 frames in the black (0.36). */
+    private float before;
     private final float[] tint = { 1, 1, 1 };
     /** How each area feels: the shade's colour, about 1 in all; by stage (sotn-decomp include/game.h), the inverted castle's a little colder. */
     private static final float[][] MOODS = {
@@ -238,7 +240,7 @@ final class GameFx {
         units(pMask, "uA", "uG"); uMT = at(pMask, "uT"); uMGrid = at(pMask, "uGrid");
         units(pBlur, "uA"); uBT = at(pBlur, "uT"); uBStep = at(pBlur, "uStep"); uBGain = at(pBlur, "uGain");
         units(pFinal, "uA", "uG", "uM", "uL1", "uL2", "uL3", "uL4");
-        uFT = at(pFinal, "uT"); uFGrid = at(pFinal, "uGrid"); uFOn = at(pFinal, "uOn"); uFTint = at(pFinal, "uTint"); uFCam = at(pFinal, "uCam"); uFPad = at(pFinal, "uPad"); uFLevel = at(pFinal, "uLevel"); uFTick = at(pFinal, "uTick"); uFFade = at(pFinal, "uFade");
+        uFT = at(pFinal, "uT"); uFGrid = at(pFinal, "uGrid"); uFOn = at(pFinal, "uOn"); uFTint = at(pFinal, "uTint"); uFCam = at(pFinal, "uCam"); uFPad = at(pFinal, "uPad"); uFLevel = at(pFinal, "uLevel"); uFTick = at(pFinal, "uTick"); uFFade = at(pFinal, "uFade"); uFGo = at(pFinal, "uGo");
         return made = true;
     }
     private int texture(int tw, int th, int filter) {
@@ -308,6 +310,8 @@ final class GameFx {
         if (ca == 0 && kept && off * STILL < on) return out.tex;
         if (kept = ca > 0) at = 1 - at;
         mood(b.getInt(28), b.getInt(32), c == 0 ? 0 : sum / 65280f / c);
+        float lit = ca == 0 ? 0 : all / 65280f / ca; boolean door = b.getInt(52) != 0;
+        if (!door) before = lit; else if (was != room) before = 0;
         b.position(64); bind(1, grid); GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, COLS, ROWS, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b);
         b.position(HEAD); bind(0, pic); GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b);
         b.position(0);
@@ -328,7 +332,8 @@ final class GameFx {
         GLES20.glUseProgram(pFinal); GLES20.glUniform2f(uFT, w, h); GLES20.glUniform3f(uFGrid, gx, gy, inv);
         GLES20.glUniform4f(uFOn, light ? 1 : 0, water ? 1 : 0, shadow ? 1 : 0, air ? 1 : 0); GLES20.glUniform3f(uFTint, tint[0], tint[1], tint[2]);
         GLES20.glUniform2f(uFCam, camX, camY); GLES20.glUniform4f(uFPad, w / (float) lw, h / (float) lh, EDGE / (float) lw, EDGE / (float) lh); GLES20.glUniform1f(uFLevel, level); GLES20.glUniform1f(uFTick, tick);
-        GLES20.glUniform1f(uFFade, ca == 0 ? 0 : Math.min(1, all / 65280f / ca / .045f));   // near black the game is fading: what adds light of its own goes too
+        GLES20.glUniform1f(uFFade, Math.min(1, lit / .045f));   // near black the game is fading: what adds light of its own goes too
+        GLES20.glUniform1f(uFGo, before > 0 ? Math.min(1, lit / before) : 1);
         into(out); bind(0, pic); bind(1, grid); bind(2, mask2.tex); for (int i = 0; i < 4; i++) bind(3 + i, down[i].tex);
         draw();
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); GLES20.glActiveTexture(GLES20.GL_TEXTURE0);

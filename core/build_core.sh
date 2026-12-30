@@ -14,7 +14,7 @@ $C/psxbios.c $C/psxcommon.c $C/psxcounters.c $C/psxdma.c $C/psxevents.c $C/psxhw
 $C/sio.c $C/spu.c $C/gpu.c $C/gte.c $C/gte_nf.c $C/gte_divider.c
 $SPU/dma.c $SPU/freeze.c $SPU/registers.c $SPU/spu.c $SPU/out.c $SPU/nullsnd.c
 $GPU/prim.c $GPU/vout_pl.c $GPU/gpu_async.c
-$ROOT/core/ws/gpu_ws.c $ROOT/core/ws/dual_core.c $ROOT/core/ws/sotn_ws.c $ROOT/core/ws/sotn_back.c
+$ROOT/core/ws/gpu_ws.c $ROOT/core/ws/dual_core.c $ROOT/core/ws/sotn_ws.c $ROOT/core/ws/sotn_back.c $ROOT/core/ws/sotn_sides.c
 $S/plugins/cdrcimg/cdrcimg.c
 $FE/main.c $FE/plugin.c $FE/cspace.c $FE/libretro.c $FE/pcsxr-threads.c
 $LCHDR/src/libchdr_bitstream.c $LCHDR/src/libchdr_cdrom.c $LCHDR/src/libchdr_chd.c $LCHDR/src/libchdr_codec_cdfl.c
@@ -46,7 +46,7 @@ for f in $SRC; do
   r=${f#$S/}; r=${r#$ROOT/}; o=$O/$(echo $r | tr '/' '_').o
   X=""; case $f in $ROOT/core/ws/*) X="-I$GPU -I$C";; esac   # Dual's additions (core/ws): gpulib with the widescreen 2D squash, the movie detector
   OBJS="$OBJS $o"
-  if [ ! -f $o ] || [ $f -nt $o ] || { [ -n "$X" ] && [ $ROOT/core/ws/dual_ws.h -nt $o -o $ROOT/core/ws/sotn_ws.h -nt $o ]; } || { case $f in *psx_gpu_if.c) [ $ROOT/core/ws/psx_gpu_wide.c -nt $o ];; *) false;; esac; }; then
+  if [ ! -f $o ] || [ $f -nt $o ] || { [ -n "$X" ] && [ $ROOT/core/ws/dual_ws.h -nt $o -o $ROOT/core/ws/sotn_ws.h -nt $o ]; } || { case $f in *psx_gpu_if.c) [ $ROOT/core/ws/psx_gpu_wide.c -nt $o ];; *psxbios.c) [ $ROOT/core/ws/bios_letters.h -nt $o ];; *) false;; esac; }; then
     ( $CC $FLAGS $X -c $f -o $o 2>$o.err || { echo "FAIL $f"; head -20 $o.err; } ) &
     pids=$((pids+1)); if [ $pids -ge 8 ]; then wait -n || true; pids=$((pids-1)); fi
   fi

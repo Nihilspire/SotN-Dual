@@ -25,6 +25,9 @@
 
 static u16 *wide_mem, *wide_buf;
 static int wide_w, wide_m;
+static int wide_was;             /* 0.37: the last width there was: the pictures stay in wide_buf once it's off */
+extern const u16 *sotn_border_px;        /* sotn_sides.c: the borders out of the game's graphics */
+#define BORDER_W 80                      /* sotn_ws.h */
 static int wv_s, wv_l, wv_r, wv_dx, wv_t = WT_VRAM | WT_WIDE;
 static int wv_lo, wv_hi;         /* 0.28: what is drawn touches only the picture's columns wv_lo to wv_hi - 1 (the game's own are 0 to 255); both 0: any */
 static int wv_shake;             /* 0.28: how far to the right the game shakes its picture in this frame: what reaches an edge but for that reaches it */
@@ -332,7 +335,8 @@ static int wide_copy(int sx, int sy, int dx, int dy, int w, int h)
  * since the last one get the kind drawn until now. Bit 15 of a pixel (not shown) is set once it has been looked at, so a
  * pixel drawn again in the colour it had counts too. Only while the effects are on (wide_view 5 starts each frame).
  * A pixel's byte: its kind in the low three bits; in the upper four how much light has been laid over it (0-15, its
- * strongest colour), and 8 when most of that is no lamp's (mist, a white fade). Of a see-through picture the console
+ * strongest colour), and 8 when most of that is no lamp's (mist, a white fade); 8 with no light laid over it: colours like a flame's
+ * that are none (sotn_ws.c fx_dull, 0.36). Of a see-through picture the console
  * blends only the pixels whose texel says so, and that bit is what it writes as bit 15: a candle's flame is solid, its
  * halo isn't, though both are one sprite (0.23). */
 #define CLS_KEEP 7
@@ -420,7 +424,8 @@ const uint8_t *gpulib_sotn_wide_class(int f, int *id)
  * 4 = what is drawn from now on is of kind v[1] (-1: as before, but take stock), v[2] how it is seen through (0: solid;
  * cls_commit's mode); 5 = a frame's list v[1] begins, -1 = none, into frame v[2] - 1;
  * 6 = the pieces of the picture the game shows while it loads come next (v[1] = 1), or are over (0): held_take;
- * 7 = the game shakes its picture v[1] columns to the right in this frame (0.28) */
+ * 7 = the game shakes its picture v[1] columns to the right in this frame (0.28);
+ * 8 = the borders out of the game's graphics, left of the picture's column v[1] and from v[2] on (0.37) */
 static void wide_view(const int16_t *v)
 {
   if (!wide_w)
@@ -473,6 +478,19 @@ static void wide_view(const int16_t *v)
   case 7:
     wv_shake = v[1];
     break;
+  case 8: {                                  /* the border's first column is the one by the room, on both sides */
+    const u16 *art = sotn_border_px;
+    int x, y, f = egpu.viewport_start_x >= 256;
+    for (y = egpu.viewport_start_y < 0 ? 0 : egpu.viewport_start_y; art && y <= egpu.viewport_end_y && y < 240; y++) {
+      const u16 *a = art + y * BORDER_W;
+      u16 *d = wide_buf + y * 1024 + f * 512 + wide_m;
+      for (x = -wide_m; x < v[1] && x < 256 + wide_m; x++)
+        d[x] = v[1] - 1 - x < BORDER_W ? a[v[1] - 1 - x] : 0;
+      for (x = v[2] < -wide_m ? -wide_m : v[2]; x < 256 + wide_m; x++)
+        d[x] = x - v[2] < BORDER_W ? a[x - v[2]] : 0;
+    }
+    break;
+  }
   default:
     break;
   }
@@ -515,6 +533,14 @@ void gpulib_sotn_wide_keep(int phase, int swap)
   else
     memcpy(wide_buf, keep, 1024 * WIDE_FRAMES_H * 2);
 }
+
+/* 0.37: frame f's last wide picture and its width, also after play, until there is a new one. The renderer must be idle. */
+const uint16_t *gpulib_sotn_wide_last(int f, int *w)
+{
+  *w = wide_was;
+  return wide_buf ? wide_buf + (f & 1) * 512 : NULL;
+}
+
 /* on (w > 0): wide_buf starts as the game's two frames, each in the middle of its wide frame, black around them */
 static void wide_set(int w, int m)
 {
@@ -534,7 +560,7 @@ static void wide_set(int w, int m)
       return;
     wide_buf = wide_mem + 1024 * 16;
   }
-  wide_w = w;
+  wide_w = wide_was = w;
   wide_m = m;
   for (y = 0; y < 512; y++) {
     u16 *d = wide_buf + y * 1024;

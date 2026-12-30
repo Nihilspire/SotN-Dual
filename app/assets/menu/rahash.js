@@ -7,6 +7,7 @@
    header (the folder's size if it has no header), 64 MB at most. User data: 2048 bytes a sector, after a raw sector's 16
    (mode 1) or 24 (mode 2) bytes of header.
    RH.psx(reader(offset, length) -> Promise<Uint8Array>, size) -> Promise<32 hex digits>; throws an Error saying why.
+   RH.id(reader, size) -> Promise<the disc's own ID, "SLUS00067">: the boot file's name, for the launcher's disc check (0.35, Koudelka Dual's).
    Runs in the app's WebView and under Node for tests/ra/rahash_test.js (checked there against rcheevos' own C). */
 (function(G){
 'use strict';
@@ -44,25 +45,27 @@ function u32(b,o){return (b[o]|b[o+1]<<8|b[o+2]<<16|b[o+3]<<24)>>>0}
 function isspace(c){return c===' '||c==='\t'||c==='\n'||c==='\r'||c==='\v'||c==='\f'}
 var MAX=64*1024*1024;
 
-/* ---- sectors: a .chd (chd.js), a raw .bin / .img (2352 bytes a sector) or an .iso (2048) ---- */
+/* ---- sectors: a .chd (chd.js), a raw .bin / .img (2352 bytes a sector) or an .iso (2048). sec(n): a sector's user data; raw(n): all 2352
+   bytes of it, or null from an .iso, which doesn't keep them ---- */
 function user(s){var o=s[15]===1?16:24;return s.subarray(o,o+2048)}   /* raw sector: mode 1's or mode 2's user data */
 RH.open=async function(reader,size){
  var head=await reader(0,16),d={};
  if(ascii(head,0,8)==='MComprHD'){
   var C=G.CHD||(typeof require!=='undefined'?require('./chd.js'):null);
   if(!C)throw new Error('No .chd reader.');
-  var c=await C.open(reader);d.count=c.frames;
+  var c=await C.open(reader);d.count=c.frames;d.raw=function(n){return c.sector(n)};
   d.sec=async function(n){return user(await c.sector(n))}}
  else{
-  if(ascii(head,0,4)==='FILE'||size<100000)throw new Error('That looks like a .cue file. Pick the .bin file next to it.');
+  if(ascii(head,0,4)==='FILE')throw new Error('That looks like a .cue file. Pick the .bin file next to it.');
+   if(size<100000)throw new Error('This file is too small to be a disc.');
   var sync=head[0]===0&&head[11]===0;for(var i=1;i<11;i++)if(head[i]!==0xFF)sync=false;
-  if(sync&&size%2352===0){d.count=size/2352;d.sec=async function(n){return user(await reader(n*2352,2352))}}
-  else if(size%2048===0){d.count=size/2048;d.sec=function(n){return reader(n*2048,2048)}}
+  if(sync&&size%2352===0){d.count=size/2352;d.raw=function(n){return reader(n*2352,2352)};d.sec=async function(n){return user(await d.raw(n))}}
+  else if(size%2048===0){d.count=size/2048;d.raw=async function(){return null};d.sec=function(n){return reader(n*2048,2048)}}
   else throw new Error('This file is not a disc image (.bin, .iso or .chd).')}
  return d};
 
-/* ---- the hash ---- */
-RH.psx=async function(reader,size){
+/* ---- the game's program: {exe: its name, at: {sector, size}, sec: a sector reader} ---- */
+async function boot(reader,size){
  var d=await RH.open(reader,size);
  async function sec(n){if(n<0||n>=d.count)return null;var b=await d.sec(n);return b&&b.length>=2048?b:null}
  /* rc_cd_find_file_sector: {sector, size} of a file (or folder) by its path ("A\B.EXE"), or null */
@@ -98,6 +101,12 @@ RH.psx=async function(reader,size){
    while(p<t.length&&t[p]!=='\n')p++}}
  if(!at){at=await find('PSX.EXE');if(at)exe='PSX.EXE'}
  if(!at)throw new Error('Could not find the game\'s boot file on this disc.');
+ return {exe:exe,at:at,sec:sec}}
+RH.id=async function(reader,size){return (await boot(reader,size)).exe.replace(/^.*\\/,'').replace(/[^A-Za-z0-9]/g,'').toUpperCase()};
+
+/* ---- the hash ---- */
+RH.psx=async function(reader,size){
+ var k=await boot(reader,size),exe=k.exe,at=k.at,sec=k.sec;
  var b=await sec(at.sector);
  if(!b)throw new Error('Could not read the game\'s boot file.');
  var n=at.size;

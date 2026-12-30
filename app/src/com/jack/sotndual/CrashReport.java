@@ -41,6 +41,8 @@ final class CrashReport {
     static final String GAME_ID = "SLUS00067";
     static final String STATE = "[state] ";
     static final String FG = STATE + "foreground", BG = STATE + "background", CLOSED = STATE + "closed";
+    /** A card is going out, and Android may end the app for a file it has open there (0.35, CardWatch): FG or BG again once it's gone. */
+    static final String CARD = STATE + "a card is going out";
 
     static File dir, trail, lastTrail, javaFile, nativeFile;
     /** Past this the trail starts again with its first line kept (not final: the test makes it small). */
@@ -166,7 +168,11 @@ final class CrashReport {
     /** Ends that are never one: the user, the app itself, an update. */
     static boolean benign(int r) { return r == 1 || r == 8 || r == 10 || r == 11 || r == 15 || r == 16; }
 
-    /** The last "[state]" line of a trail: FG, BG, CLOSED or null. */
+    /** Ended by SIGINT, which on Android only means a file open on a card that went out. From 0.35 the app closes the file and stays (CardWatch); a run of 0.34 or before
+     *  ended so, and was taken for a crash. */
+    static boolean byCard(int r, int status) { return r == 2 && status == 2; }
+
+    /** The last "[state]" line of a trail: FG, BG, CLOSED, CARD or null. */
     static String lastState(String trailText) {
         if (trailText == null) return null;
         String st = null;
@@ -184,7 +190,7 @@ final class CrashReport {
         boolean haveExit = in.exitReason >= 0;
         boolean bad = in.javaCrash != null || in.nativeCrash != null
                 || (haveExit && faulty(in.exitReason))
-                || (onScreen && !(haveExit && benign(in.exitReason)));
+                || (onScreen && !(haveExit && (benign(in.exitReason) || byCard(in.exitReason, in.exitStatus))));
         if (!bad) return null;
 
         String what;

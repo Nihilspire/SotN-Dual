@@ -89,7 +89,7 @@ def menu(size):
     with sync_playwright() as pw:
         b = pw.chromium.launch(args=['--disable-gpu']); g = b.new_context(viewport={'width': round(W / dpr), 'height': round(H / dpr)}, device_scale_factor=dpr, has_touch=True).new_page(); err = []; g.on('pageerror', lambda e: err.append(str(e)))
         g.goto(URL + '/menu/index.html'); g.wait_for_function("localStorage.getItem('sotnart')", timeout=60000); g.wait_for_timeout(300)
-        g.evaluate("()=>{ const st = App.state, o = window.__o = {wide: true, wideFramed: true, wideGilded: true}; window.__set = []; App.state = () => { const s = JSON.parse(st()); Object.assign(s.opts, o); s.secondScreen = true; return JSON.stringify(s); }; App.setBool = (k, v) => { __set.push(k + ' ' + v); o[k] = v; }; refresh(); go('s-settings'); go('s-picture'); }"); g.wait_for_timeout(60)
+        g.evaluate("()=>{ const st = App.state, o = window.__o = {wide: true, wideFramed: true, borders: 2}; window.__set = []; App.state = () => { const s = JSON.parse(st()); Object.assign(s.opts, o); s.secondScreen = true; return JSON.stringify(s); }; App.setBool = (k, v) => { __set.push(k + ' ' + v); o[k] = v; }; refresh(); go('s-settings'); go('s-picture'); }"); g.wait_for_timeout(60)
         for val, words in (('DS STYLE', "As in the DS Castlevanias: red save rooms, blue warp rooms."), ('ORIGINAL', "As on this game's own map: red save rooms, orange warp rooms."), ('DS STYLE', "As in the DS Castlevanias: red save rooms, blue warp rooms.")):
             label, note, off, bad = g.evaluate(NOTE); res += [(val, x) for x in bad]
             if label != 'MAP COLORS: ' + val or note != words or off: res.append((val, 'reads %r, %r' % (label, note)))
