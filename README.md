@@ -5,6 +5,9 @@ and a companion page (the map screen) on the other. The map screen keeps the cas
 your HP, MP, hearts and how much of the castle you've seen, and casts your spells with a tap. Made for dual-screen
 handhelds first, but it works on a single screen too: there the map slides in as a panel.
 
+<img width="1280" height="640" alt="social-preview" src="https://github.com/user-attachments/assets/23aa7de3-a42a-4c39-97b3-7e06bb589456" />
+
+
 ## AI assisted?
 - Feel free to skip if you feel strongly about the topic. Initial RAM mapping and code was done with assistance of
   Claude's `Opus 5.5` and `Opus 5.6` models. Code is open source so feel free to human it up if you want to.
