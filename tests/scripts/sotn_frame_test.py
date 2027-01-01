@@ -9,6 +9,7 @@ Checks, each frame, in play:
   - a room 342 or more wide: scrollX stays in x + 43 .. width - 299 (the view inside the room);
   - a narrower one: the game's own (x .. width - 256);
   - scrollX never jumps more than 16 px in a frame within a room (a room change may jump: it's a new room).
+Not while the game is at a door: there the room's numbers change a few frames before the camera does.
 """
 import subprocess, os, sys, struct
 from PIL import Image
@@ -43,7 +44,7 @@ def frame():
     sx, x, w = s16(0x8007308E), s32(0x800730C0), s32(0x800730C8)
     room = (s32(0x800730B0), s32(0x800730B4))
     px = s32(0x800973F0)
-    if st == 2 and w > x:
+    if st == 2 and w > x and s32(0x8003C9A4) != 3:   # 3: at a door, where the room's numbers are the next one's a few frames before the camera is
         lo, hi = (x + M, w - 256 - M) if w - x >= 256 + 2 * M else (x, w - 256)
         if FRAMED and not (lo <= sx <= hi):
             bad.append('frame %d room %s: scroll %d outside %d..%d (x %d, width %d)' % (len(log), room, sx, lo, hi, x, w))

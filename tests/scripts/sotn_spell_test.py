@@ -41,7 +41,7 @@ def answer(c):
 fails = 0
 for sid in ONLY:
     p, c = session()
-    if LEFT: c('btn 40'); c('run 3'); c('btn 0'); c('run 10')
+    c('btn %x' % (0x40 if LEFT else 0x80)); c('run 3'); c('btn 0'); c('run 10')      # turned round, whichever way the state has him
     if sid in (4, 6):
         c('btn %x' % (WOLF if sid == 4 else BAT)); c('run 4'); c('btn 0'); c('run 50')
         if sid == 6: c('btn 1'); c('run 1'); c('btn 0'); c('run 6')    # a bat: up off the floor

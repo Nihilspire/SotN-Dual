@@ -7,8 +7,8 @@
  * the frame VRAM shows (its number with the top bit set).
  *
  * What the wide picture is measured against: the renderer draws everything a second time into the wide copy and leaves the PS1's VRAM as it is. So the
- * middle 256 columns of the picture have to be the frame in VRAM, but for what the port moves (the HUD) or adds (borders). The side strips have no such
- * twin; for them it counts the rows with a jump in colour just where the strip begins, black and flat strips, and flicker.
+ * middle 256 columns of the picture have to be the frame in VRAM, but for what the port moves (the HUD) or adds (borders; since 0.40
+ * up to two columns of wall at the ten doors of tower_doors, sotn_ws.c). The side strips have no such twin; for them it counts the rows with a jump in colour just where the strip begins, black and flat strips, and flicker.
  * 0.37: so are the pictures that the game has for 4:3 only (title, menus, Game Over), whose own columns are more, and those the port has put sides to. */
 #include <stdint.h>
 #include <jni.h>

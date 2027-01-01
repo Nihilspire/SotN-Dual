@@ -1,4 +1,4 @@
-# Symphony of the Night Dual 0.39
+# Symphony of the Night Dual 0.41
 
 A mod to bring *Castlevania: Symphony of the Night* (PlayStation, USA) to two screens: the game on the main screen in 16:9 widescreen,
 and a companion page (the map screen) on the other. The map screen keeps the castle map open and follows you on it, shows
@@ -108,7 +108,7 @@ The goal of these projects is to take the most common complaints of a game and s
   game; while it's off, nothing.
 
 ## Install
-1. Download `Symphony.of.the.Night.Dual.0.39.apk` from the Assets of the latest release: <https://github.com/Nihilspire/SotN-Dual/releases/latest>
+1. Download `Symphony.of.the.Night.Dual.0.41.apk` from the Assets of the latest release: <https://github.com/Nihilspire/SotN-Dual/releases/latest>
 2. Open it on the device. The first time, Android asks you to allow installs from the app you opened it with (your
    browser or file manager).
 3. Start **SotN Dual**. Android first asks for access to your files: choose **Allow**, so the app can read your disc. A short
@@ -242,7 +242,7 @@ error, never your password, account name or saves.
 
 ## Source and licence
 Symphony of the Night Dual is free software under the GNU Affero General Public License, version 3 (AGPL-3.0). The source for
-this version is `Symphony.of.the.Night.Dual.0.39.source.zip`, beside the APK. In it are the licence (`LICENSE`), the credits
+this version is `Symphony.of.the.Night.Dual.0.41.source.zip`, beside the APK. In it are the licence (`LICENSE`), the credits
 (`CREDITS.md`) and how to build the app on Linux or WSL (`BUILDING.md`). In the app, SETTINGS > SYSTEM > LICENCES shows the
 credits and the licences.
 

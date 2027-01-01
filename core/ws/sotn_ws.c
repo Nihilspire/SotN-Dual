@@ -174,6 +174,29 @@ static int next_room_tile(int gx, int gy, uint32_t *td)
   return 0;
 }
 
+/* The ways out of the chapels' towers (0.40). Outside such a door the walkway's wall is painted up to the edge of a screen and no further, columns 16 and 47 of the room's 64: a PS1's
+ * camera gets two dots past it at the most. A wide picture reaches further and had sky there for as long as he stood near the door. So the wall goes on as its pattern does, which comes
+ * again after two tiles; over those two dots as well, or they would stand between the two pieces as a slit (in the wide copy only, like every side tile).
+ * These tiles are the wall's inner side, seen through its windows. The stones before them are a thing of their own, and walkway() in sotn_back.c lets those go on (0.41).
+ * A door: the stage, the room's left and top on the map, which end of the wall it is (1 the right one), the first of the wall's six rows.
+ * tests/playthrough/ends.py finds such places in the rooms' own tables: these ten and no other. */
+static const struct { uint8_t stage, left, top, right, row; } tower_doors[] = {
+  { 0x06, 13, 12, 0, 53 }, { 0x06, 13, 12, 1, 37 }, { 0x06, 18, 11, 0, 53 }, { 0x06, 18, 11, 1, 37 }, { 0x06, 26, 10, 0, 53 },
+  { 0x26, 34, 50, 1, 5 }, { 0x26, 42, 49, 0, 21 }, { 0x26, 42, 49, 1, 5 }, { 0x26, 47, 42, 0, 117 }, { 0x26, 47, 42, 1, 101 }
+};
+/* the tile the front layer lacks at (tx, ty), where it has none itself; 0 = it lacks none */
+static int tower_wall(uint32_t layout, int tw, int tx, int ty)
+{
+  int k, right = tx > 47, end = (right ? 768 : 256) - rs16(A_TILEMAP + 0x0A);      /* where the wall ends in the picture */
+  if ((cur_stage & ~0x20) != 0x06 || !shown_m || tw != 64 || tx < 0 || tx > 63 || (tx > 15 && !right) || (right ? end < 256 - SOTN_WALL_IN : end > SOTN_WALL_IN))
+    return 0;
+  for (k = 0; k < (int)(sizeof tower_doors / sizeof *tower_doors); k++)
+    if (tower_doors[k].stage == cur_stage && tower_doors[k].left == cur_left && tower_doors[k].top == cur_top
+        && tower_doors[k].right == right && ty >= tower_doors[k].row && ty < tower_doors[k].row + 6)
+      return r16(layout + 2 * (ty * tw + (right ? 46 : 16) + (tx & 1)));
+  return 0;
+}
+
 /* One layer's tiles in the margins, as RenderTilemap would draw them if it drew more columns. ends (0.28): the layer doesn't go with the room, so it
  * can end with the game's picture (the Castle Entrance's sky is one screen, always the same): then it goes on mirrored, which shows no seam. Whether it ends there
  * is judged without the screen's shake, or a jolt would take it out of the strip for that frame. from, to: its columns of tiles, all of them or those that were painted. */
@@ -206,11 +229,13 @@ static void side_layer(uint32_t layout, uint32_t td, int order, uint32_t flags, 
         continue;
       if (wrap)
         tx &= 15;
-      if (j >= 0 && j <= 16 && tx >= from && tx < to)
-        continue;                                   /* drawn by the game (its 17 columns, inside the room) */
-      if (tx >= from && tx < to)
+      if (tx >= from && tx < to) {
         tile = r16(layout + 2 * (ty * tw + tx));
-      else if (fg && !cfg_framed)
+        if (fg && !tile)
+          tile = tower_wall(layout, tw, tx, ty);
+        else if (j >= 0 && j <= 16)
+          continue;                                 /* drawn by the game (its 17 columns, inside the room) */
+      } else if (fg && !cfg_framed)
         tile = next_room_tile((int)cur_left * 16 + tx, (int)cur_top * 16 + ty, &t_td);
       else if (ends && !wrap && (tx < from ? x - camx - 16 * (tx - from) <= 0 : x - camx - 16 * (tx - to) >= 256)) {
         flip = tx < from ? 2 * from - 1 - tx : 2 * to - 1 - tx;
@@ -416,10 +441,11 @@ static void fx_begin(int b)
     for (i = 0; i < SOTN_FX_ROWS; i++)
       for (j = 0; j < SOTN_FX_COLS; j++) {
         uint8_t *g = m->grid + (i * SOTN_FX_COLS + j) * 4;
-        int tx = (sx >> 4) + j0 + j, ty = (sy >> 4) + i, d = 255;
+        int tx = (sx >> 4) + j0 + j, ty = (sy >> 4) + i, d = 255, own;
         if (tx < 0 || tx >= tw || ty < 0 || ty >= th)
           continue;
-        k = tile_kind(td, r16(fg + 2 * (ty * tw + tx)));
+        own = r16(fg + 2 * (ty * tw + tx));
+        k = tile_kind(td, own ? own : tower_wall(fg, tw, tx, ty));
         if (k >= 2 && k <= 4 && (fx_fall(fg, td, tw, tx, ty) || fx_edge(fg, td, tw, th, tx, ty, inv ? -1 : 1)))
           k = 0;
         if (k >= 2 && k <= 4) {

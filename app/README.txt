@@ -1,4 +1,4 @@
-SYMPHONY OF THE NIGHT DUAL 0.39 - Castlevania: Symphony of the Night (PS1, USA) on two screens
+SYMPHONY OF THE NIGHT DUAL 0.41 - Castlevania: Symphony of the Night (PS1, USA) on two screens
 
   Free software under the GNU AGPL-3.0, with no warranty. Its emulator is PCSX-ReARMed (GPL-2.0, libretro/pcsx_rearmed @
   c881679). From 0.29, Settings > System > LICENCES has the credits and the licence of every part. Forked from Xenogears
@@ -175,8 +175,16 @@ WHAT IT HAS
   - From 0.39 the app's own words are whole too. On small screens, such as the Retroid Pocket Duo's lower one, about ten of
     the launcher's notes lost their last words, and so did long texts in ACHIEVEMENTS and long names in MODS. The card that
     tells of an achievement during the game was too narrow for its heading, so the points were missing.
+  - From 0.40 three things are put right that playing 0.39 through had shown:
+      WIDESCREEN      at ten doors of the Royal Chapel's towers, in both castles, the wall outside goes on to the picture's edge.
+                      A strip of sky stood there while you were near the door. (0.40 did only half of it: its strip showed the
+                      dark inside of the wall. The stones before it are there from 0.41.)
+      SPELLS          one button or a tap no longer acts in the game's START menu or in a scene (a talk, a lift, a warp). It
+                      showed the spell's name as if it had been cast, and in the menu it moved the cursor. Now it says NOT NOW.
+      SECOND SCREEN   the map and the numbers over it stay while you hold REWIND. The numbers fell to 0 now and then, or the
+                      map went away for a moment.
 
-NOT YET  - Area names and the slide-out tabs (drops, relics, bosses).
+NOT YET - Area names and the slide-out tabs (drops, relics, bosses).
   - In widescreen: the next room's back layers (its doorways show the backdrop colour), and its candles and doors
     until you walk in.
 

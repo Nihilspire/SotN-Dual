@@ -16,12 +16,13 @@ const uint16_t *sotn_gpu_vram(void) { return 0; }  int sotn_gpu_dispx(void) { re
 int gpulib_sotn_ws_set(int w) { return 0; }  void gpulib_sotn_ws_view(const int16_t *v) {}  int gpulib_sotn_ws_prims(const uint32_t *w, int n) { return 0; }
 uint32_t gpulib_sotn_ws_status(void) { return 0; }  void gpulib_sotn_ws_sync(void) {}  const uint8_t *gpulib_sotn_wide_class(int f, int *id) { return 0; }
 int sotn_back_list(uint32_t ot, int m, const struct sotn_back **o) { return 0; }
+const uint16_t *sotn_border_px;  void sotn_sides_config(int w) {}  void sotn_sides_borders(int k) {}  void sotn_sides_loaded(void) {}  int sotn_sides_info(int *m) { return 0; }
 unsigned char *t_ram(void) { psxRegs.ptrs.psxM = (void *)ram; return ram; }
 int t_set(int m, int wm) { return popin_set(m, wm); }  int t_m(void) { return popin_m; }  void t_tick(int m) { popin_tick(m); }  void t_loaded(void) { sotn_ws_loaded(); }
 """ % ROOT
 with tempfile.TemporaryDirectory() as t:
     open(t + '/t.c', 'w').write(C)
-    subprocess.run(['gcc', '-shared', '-fPIC', '-O1', '-w', '-DHAVE_LIBRETRO', '-DNO_FRONTEND', '-DREARMED', '-DDRC_DISABLE', '-I' + ROOT + '/core/inc', '-I' + ROOT + '/core/ws', '-I' + S + '/include', '-I' + S + '/libpcsxcore', '-I' + S + '/plugins/gpulib', t + '/t.c', '-o', t + '/t.so'], check=True)
+    subprocess.run(['gcc', '-shared', '-fPIC', '-Wl,-z,defs', '-O1', '-w', '-DHAVE_LIBRETRO', '-DNO_FRONTEND', '-DREARMED', '-DDRC_DISABLE', '-I' + ROOT + '/core/inc', '-I' + ROOT + '/core/ws', '-I' + S + '/include', '-I' + S + '/libpcsxcore', '-I' + S + '/plugins/gpulib', t + '/t.c', '-o', t + '/t.so'], check=True)
     L = ctypes.CDLL(t + '/t.so')
 L.t_ram.restype = ctypes.POINTER(ctypes.c_ubyte * 0x200000); RAM = np.frombuffer(L.t_ram().contents, np.uint8); CODE = RAM[OVL:].view('<u4')
 def put(a, v): RAM[a & 0x1FFFFF:(a & 0x1FFFFF) + 4].view('<u4')[0] = v

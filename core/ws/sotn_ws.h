@@ -54,6 +54,9 @@ struct sotn_back {
   int n;
 };
 int sotn_back_list(uint32_t ot, int margin, const struct sotn_back **out);
+/* 0.41: the wall outside the chapels' towers goes on where it ends beside the game's own picture, or at most so many columns inside it. At the doors the game's camera gets 2 past the end; further in
+ * the end is there on a PS1 too, and stays (sotn_ws.c, tower_doors; sotn_back.c, walkway) */
+#define SOTN_WALL_IN 8
 
 /* the patched gpulib (core/ws/patch_core.py) */
 extern uint16_t *gpulib_sotn_wide_vram;

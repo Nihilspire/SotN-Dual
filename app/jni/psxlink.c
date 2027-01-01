@@ -300,7 +300,7 @@ static int g_rw_stepping;                   /* 0.5: this frame was stepped back 
  * controller bindings). The spell's motion is played into port 0, a few frames a step, exactly as a player could put it
  * in: the game's own checkers (sotn-decomp dra/704D0.c CheckSpecialMoveInputs, 71830.c CheckWingSmashInput, wolfForm.c)
  * see it, take the MP and learn the spell as ever. Steps are relative to the way Alucard faced when it began (the
- * checkers keep that too). Read from RAM here only: facing, form, step, MP, the pause flag, each spell's MP cost (the
+ * checkers keep that too). Read from RAM here only: whether he can move, facing, form, step, MP, each spell's MP cost (the
  * game's g_SpellDefs). While a motion plays, the pad's d-pad and face buttons are the motion's. */
 #define SP_U 1
 #define SP_D 2
@@ -314,6 +314,8 @@ static int g_rw_stepping;                   /* 0.5: this frame was stepped back 
 #define A_MP       0x80097BB0u
 #define A_PAUSED   0x800974A4u   /* 1 while the pause menu or the map is up (dra 5087C.c) */
 #define A_GSTATE   0x8003C734u   /* g_GameState: 2 in play */
+#define A_GENGINE  0x8003C9A4u   /* g_GameEngineStep: in play, 1 while he can move, 2 the START menu, 3 a door, 5 a flash or a message, 20 the map */
+#define A_STEERED  0x80072EFCu   /* g_Player.demo_timer: not 0 while a scene moves him (a talk, a lift, a warp, the dream); the game doesn't ask the pad then */
 #define A_SPELLDEF 0x800A8410u   /* g_SpellDefs (US), 0x1C each, mpUsage at +0x0C */
 #define A_COMBOS   0x80138FC0u   /* g_ButtonCombo[16] (US): s16 buttonsCorrect, s16 timer (found by its count stepping up) */
 /* each spell's checker in g_ButtonCombo (Wing Smash has its own counter, which lets go whenever Cross is up) */
@@ -336,7 +338,7 @@ static uint8_t *ram_ptr(uint32_t addr, uint32_t len);
 static uint32_t g_sp_script[200];
 static int g_sp_len, g_sp_pos;
 static volatile int g_sp_req = -1;          /* a spell asked for (UI thread), started by the next frame */
-static volatile int g_sp_last, g_sp_seq;    /* how the last ask went: 1 begun, -1 busy, -2 not in play, -3 wrong form or in the air, -4 MP */
+static volatile int g_sp_last, g_sp_seq;    /* how the last ask went: 1 begun, -1 busy, -2 not now (not in play, a menu, a door, a scene), -3 wrong form or in the air, -4 MP */
 #define SP_PAD_MASK ((1u << RETRO_DEVICE_ID_JOYPAD_UP) | (1u << RETRO_DEVICE_ID_JOYPAD_DOWN) | (1u << RETRO_DEVICE_ID_JOYPAD_LEFT) | \
    (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT) | (1u << RETRO_DEVICE_ID_JOYPAD_Y) | (1u << RETRO_DEVICE_ID_JOYPAD_A) | \
    (1u << RETRO_DEVICE_ID_JOYPAD_B) | (1u << RETRO_DEVICE_ID_JOYPAD_X))
@@ -379,6 +381,19 @@ static const char *jstr(JNIEnv *e, jstring s, char *out, size_t n)
    snprintf(out, n, "%s", c ? c : "");
    if (c) (*e)->ReleaseStringUTFChars(e, s, c);
    return out;
+}
+
+/* Loads a state. The map screen's page reads RAM from threads of its own (readRam), and with the built-in BIOS the core clears
+ * all 2 MB of it before it puts a state's there: for that moment there was nothing but zeros. Under a held REWIND, which
+ * loads one a frame, the map's numbers fell to 0 now and then and the map went away (0.40). So nobody reads meanwhile. */
+static pthread_mutex_t g_ram_lock = PTHREAD_MUTEX_INITIALIZER;
+static int state_in(const void *buf, size_t n)
+{
+   int ok;
+   pthread_mutex_lock(&g_ram_lock);
+   ok = retro_unserialize(buf, n);
+   pthread_mutex_unlock(&g_ram_lock);
+   return ok;
 }
 
 #define J(name) Java_com_jack_sotndual_Native_##name
@@ -683,10 +698,10 @@ static int rw_step(void)
          }
       }
       if (g_sotn_w) gpulib_sotn_wide_keep(0, swap);
-      if (!retro_unserialize(g_rw_cur, g_rw_size)) { rw_clear(); return -1; }
+      if (!state_in(g_rw_cur, g_rw_size)) { rw_clear(); return -1; }
       if (g_sotn_w) gpulib_sotn_wide_keep(1, swap);
       if (g_rw_omitted) for (y = 0; y < RW_FB_ROWS; y++) memset(fb + y * 2048, 0, RW_FB_BYTES);
-   } else if (!retro_unserialize(g_rw_cur, g_rw_size)) { rw_clear(); return -1; }
+   } else if (!state_in(g_rw_cur, g_rw_size)) { rw_clear(); return -1; }
    sotn_ws_loaded();                        /* the wide picture stays; the pop-in edges are looked at again */
    g_rw_stepping = 1; g_rw_count = 0;
    return r;
@@ -751,6 +766,8 @@ static int sp_begin(int id)
    if (id < 0 || id > 7) return -2;
    if (g_sp_pos < g_sp_len) return -1;
    if (sp_u32(A_GSTATE) != 2 || (sp_u32(A_PAUSED) & 0xFF) || (st & 0x10000)) return -2;
+   /* 0.40: nor in the START menu, at a door or in a scene. Until then the spell's name came up there as if it had been cast, and in the menu the motion moved the cursor */
+   if (sp_u32(A_GENGINE) != 1 || sp_u32(A_STEERED)) return -2;
    if (id == 6 ? !(st & 1) : id == 4 ? !(st & 4) : ((st & 7) || pstep > 2)) return -3;
    need = ram_ptr(A_SPELLDEF + id * 0x1C + 0x0C, 1) ? *ram_ptr(A_SPELLDEF + id * 0x1C + 0x0C, 1) : 0;
    if ((int32_t)sp_u32(A_MP) < need) return -4;
@@ -818,7 +835,10 @@ JNIEXPORT void JNICALL J(runFrame)(JNIEnv *e, jclass c)
    W("running a frame (the core and the 16:9 picture)"); retro_run(); crashlog_frame();
    W("running a frame: RetroAchievements (xg_ra_frame)"); xg_ra_frame();
    W("running a frame: the 16:9 picture's checks (sotn_ws_tick)"); g_sotn_w = sotn_ws_tick();
-   if (g_sp_pos < g_sp_len && !g_rw_hold) g_sp_pos++;
+   if (g_sp_pos < g_sp_len && !g_rw_hold) {
+      if (sp_u32(A_GENGINE) == 2) g_sp_pos = g_sp_len = 0;   /* 0.40: START in the middle of a motion: the rest of it isn't for the menu's cursor */
+      else g_sp_pos++;
+   }
    relic_tick();
    W("keeping a REWIND state (rw_take)");
    rw_take();
@@ -916,7 +936,10 @@ JNIEXPORT jbyteArray JNICALL J(readRam)(JNIEnv *e, jclass c, jint addr, jint len
    p = ram_ptr((uint32_t)addr, (uint32_t)len);
    if (!p) return NULL;
    out = (*e)->NewByteArray(e, len);
+   if (!out) return NULL;
+   pthread_mutex_lock(&g_ram_lock);        /* never in the middle of a state's loading (state_in, 0.40) */
    (*e)->SetByteArrayRegion(e, out, 0, len, (const jbyte *)p);
+   pthread_mutex_unlock(&g_ram_lock);
    return out;
 }
 
@@ -925,7 +948,9 @@ JNIEXPORT jboolean JNICALL J(writeRam)(JNIEnv *e, jclass c, jint addr, jbyteArra
    jint len = (*e)->GetArrayLength(e, data);
    uint8_t *p = ram_ptr((uint32_t)addr, (uint32_t)len);
    if (!p) return JNI_FALSE;
+   pthread_mutex_lock(&g_ram_lock);
    (*e)->GetByteArrayRegion(e, data, 0, len, (jbyte *)p);
+   pthread_mutex_unlock(&g_ram_lock);
    return JNI_TRUE;
 }
 
@@ -1007,7 +1032,7 @@ JNIEXPORT jboolean JNICALL J(loadState)(JNIEnv *e, jclass c, jstring jpath)
    sz = retro_serialize_size();
    if (fl > 0 && (size_t)fl <= sz + 4096 && (buf = calloc(1, sz > (size_t)fl ? sz : (size_t)fl))) {
       W("loading a state");
-      if (fread(buf, 1, fl, f) == (size_t)fl && retro_unserialize(buf, fl)) { ok = JNI_TRUE; sotn_ws_reset(); rw_clear(); g_sp_len = g_sp_pos = 0; relic_resync(); }
+      if (fread(buf, 1, fl, f) == (size_t)fl && state_in(buf, fl)) { ok = JNI_TRUE; sotn_ws_reset(); rw_clear(); g_sp_len = g_sp_pos = 0; relic_resync(); }
       free(buf);
    }
    fclose(f);

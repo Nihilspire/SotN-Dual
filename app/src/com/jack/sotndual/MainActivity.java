@@ -84,7 +84,7 @@ public class MainActivity extends Activity implements TouchPad.Listener, Emu.Lis
         catch (Exception e) { android.util.Log.w("Dual", "focus frame stays on", e); }
     }
 
-    static final String VERSION = "0.39";
+    static final String VERSION = "0.41";
 
     /** Kinds of file a disc can be in: what the app's own list offers, and what the menu page may read a disc's ID from. */
     private static final String[] DISC_EXT = { ".cue", ".chd", ".pbp", ".m3u", ".iso", ".bin", ".img", ".ccd", ".ecm" };

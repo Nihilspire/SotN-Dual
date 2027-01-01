@@ -20,6 +20,7 @@
  *   caverns() the caverns' far wall, their water and the line it ends with, which the game cuts itself 16 columns beside its picture, and the falls
  *             before everything in one of the rooms; the water in Scylla's rooms too (0.36), an area of their own with the caverns' code in it;
  *   slope()   the plain dark slope behind the chapels' towers, and windows(), the tall ones nearest to us in the chapels' nave;
+ *   walkway() the stones before the walkways outside those towers, which end with the tiles behind them (0.41; the tiles: sotn_ws.c, tower_doors);
  *   forest()  the pines he runs through as the game begins: a tree is made inside the wide picture, and gone before it is out of it.
  * A tile layer that ends with the game's picture is side_layer's (sotn_ws.c).
  * Test: tests/effects_pass/ep_backs.py. Addresses: SLUS-00067 (USA).
@@ -307,12 +308,28 @@ static void gate(void)
   }
 }
 
+/* The stones of the wall outside the doors of the chapels' towers (0.41; sotn-decomp st/e_castle_walls.h, EntityCastleWall1): a picture before the walkway, its windows holes in it, laid in two pieces from the
+ * tower outwards. The second is the first without its first 16 columns, so the wall comes again every 64: it goes on with the second once more. x[1] is a piece's outer end, whichever way it goes. */
+static void walkway(void)
+{
+  int i;
+  for (i = 0; i < npieces; i++) {
+    const struct piece *p = &pieces[i];
+    int d = p->x[1] - p->x[0], end = p->x[1] - shake_x;
+    if (abs(d) == 64 && p->key[10] == 0x0F && p->key[1] >> 24 == 67 && p->key[3] >> 24 == 163         /* its page, its rows there */
+      && (d < 0 ? end <= SOTN_WALL_IN : end >= 256 - SOTN_WALL_IN))
+      copy(p, d, d < 0 ? -m : p->x[1], d < 0 ? p->x[1] : 256 + m, p->seq + 1, p->next);
+  }
+}
+
 static void rows(int slot)
 {
   static uint8_t done[PIECES];
   struct piece *q[PIECES];
   int i, j, n;
   in_slot = slot;
+  if ((stage == 0x06 || stage == 0x26) && slot == 0xA0)
+    walkway();
   if ((stage == 0x07 || stage == 0x27 || stage == 0x41) && slot >= 0x5C && slot <= 0x5E && npieces
     && thing(stage == 0x07 ? 0x801B32A8u : stage == 0x27 ? 0x801B0F50u : 0x801B8A74u))
     again(slot == 0x5C ? 208 : slot == 0x5D ? 160 : 128, 0x0F);          /* Castle Entrance: two rows of trees and one of bushes behind the windows */

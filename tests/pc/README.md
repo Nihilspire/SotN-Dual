@@ -57,6 +57,8 @@ Once in about a hundred starts WSL's driver for the graphics card took the whole
 
 `python3 tests/pc/pc_test.py [duo|thor|one] [STATE]`, under a minute: the window shows what the exact pictures show, for the launcher, a page of the settings, the game in play and the map. `tests/playthrough` runs the whole game through it.
 
+**The lower screen by hand:** `python3 tests/pc/link_test.py [duo|thor|one] [PART ...]`, under a minute for each part. Taps and buttons go in as a player gives them, and the game's own memory says whether each did what it should: the map follows him, NEAR and WHOLE, every spell by a tap and by its L3 combo, what a spell says when there is no MP, when he is in another form, in the game's menu or in a scene, the map while REWIND is held, the menus of the app and of the game, SWAP SCREENS, where LINK puts the map, THE END, a relic's box, leaving and coming back. `OUT=folder` keeps pictures of both screens. Run it after any change to `link/index.html`, to the spells or to the way the screens are laid out. How near all this is to a real device: `tests/device`.
+
 ## Files
 
 `live.py` the starter; `front.html` the window (layers, WebGL, sound, keys); `bridge.js` what a page finds where the app's Java objects would be; `pc.py` the exact pictures; `make_gl.py` the GLES20 class and its table of calls; `fake/Screen.java` what is on each display; `fake/Tape.java` the GL calls for the window; `fake/Gl.java` those for the driver; `fake/Wire.java` the way to the window, for this PC only; `fake/Film.java` plays a recording into the core (`tests/playthrough/replay.py`).

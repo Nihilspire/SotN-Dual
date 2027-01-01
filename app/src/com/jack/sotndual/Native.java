@@ -80,8 +80,8 @@ final class Native {
     /** 0.9: cast spell 0-7 (the game's SpellIds: Dark Metamorphosis, Summon Spirit, Hellfire, Tetra Spirit, Wolf Charge,
      *  Soul Steal, Wing Smash, Sword Brothers) by playing its motion in, from the next frame. */
     static native void castSpell(int id);
-    /** (sequence << 8) | last answer (1 begun, -1 busy, -2 not in play, -3 wrong form or not on the ground, -4 short of MP,
-     *  as a signed byte); bit 30 while a motion plays. */
+    /** (sequence << 8) | last answer (1 begun, -1 busy, -2 not now: not in play, in the game's menu, at a door or in a scene, -3 wrong
+     *  form or not on the ground, -4 short of MP, as a signed byte); bit 30 while a motion plays. */
     static native int spellState();
     /** 0.17: a relic just picked up off the ground (0-29), told once; -2 a box still up should go (a state loaded, REWIND,
      *  out of play); -1 nothing new. Ask after each frame. */

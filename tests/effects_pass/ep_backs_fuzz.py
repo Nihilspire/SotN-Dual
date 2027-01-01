@@ -5,7 +5,8 @@ of what it reads changed, with a whole table overwritten, with another stage's n
 import os, subprocess, sys, tempfile
 from ep_backs import *
 WANT = [(0, 8), (1, 1), (1, 3), (1, 13), (0x21, 3), (0x21, 13), (2, 9), (0x22, 9), (3, 10), (3, 24), (4, 2), (4, 4), (4, 8), (0x24, 8), (6, 0), (6, 9), (6, 14), (0x26, 0), (0x26, 9), (7, 0), (7, 2), (0x27, 0), (9, 12), (9, 15),
-        (9, 25), (0x29, 15), (0xB, 0), (0x2B, 1), (0xC, 19), (0xD, 9), (0x2D, 9), (0x12, 0), (0x1F, 0), (0x41, 0), (0x41, 18)]
+        (9, 25), (0x29, 15), (0xB, 0), (0x2B, 1), (0xC, 19), (0xD, 9), (0x2D, 9), (0x12, 0), (0x1F, 0), (0x41, 0), (0x41, 18),
+        (6, 18, 11, 384, 896), (6, 18, 11, 640, 640), (0x26, 42, 49, 384, 384), (0x26, 42, 49, 640, 128)]                                            # the walls outside the chapels' towers (0.41): the room's left and top on the map, where he sees the wall's end
 C = r'''
 #include <signal.h>
 #include <stdio.h>
@@ -100,11 +101,12 @@ int main(int argc, char **argv)            /* SECONDS SEED DUMP... */
 }
 '''
 def dump(j):
-    (s, r), t = j; d = ep_place.DR[0]; o = []
-    for f in [f for f in sorted(set(flights())) if f[:2] == (s, r)][:2]:
+    (s, r, *wall), t = j; d = ep_place.DR[0]; o = []
+    if wall: r = next(int(i) for k, R in json.load(open(D + 'rooms.json')).items() if int(k, 16) == s for i, v in R.items() if v[:2] == [r, wall[0]])
+    for f in [f for f in sorted(set(flights())) if f[:2] == (s, r)][:1 if wall else 2]:
         weather(d, 0 if s == 1 else 1 if s == 0x21 else None)
         if not placed(d, s, r, *f[3:5], tag='OPEN 294'): continue
-        d.w32(0x80097418, 1); q = sorted(places(f[2])); lead(d, f[3], f[4], q[len(q) // 2]); o.append('%s/%02x_%d_%d.ram' % (t, s, r, len(o))); open(o[-1], 'wb').write(ram(d))
+        d.w32(0x80097418, 1); q = sorted(places(f[2])); lead(d, f[3], f[4], q[len(q) // 2]) if not wall else lead(d, f[3], wall[2], wall[1], down=f[4]); o.append('%s/%02x_%d_%d.ram' % (t, s, r, sum(wall) + len(o))); open(o[-1], 'wb').write(ram(d))
     return o
 if __name__ == '__main__':
     third = W + '/third_party/pcsx_rearmed'; inc = [ROOT + '/core/inc', ROOT + '/core/ws', third + '/include', third + '/libpcsxcore', third + '/plugins/gpulib']; n = int(os.environ.get('JOBS', 6)); seed = int(os.environ.get('SEED', 1))
